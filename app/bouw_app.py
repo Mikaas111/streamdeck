@@ -86,6 +86,7 @@ def bouw():
            # esptool (firmware flashen vanuit 'Updates…') heeft zijn
            # stub-bestanden nodig; certifi voor HTTPS naar GitHub.
            "--collect-data", "esptool", "--collect-data", "certifi",
+           "--collect-data", "sv_ttk",                     # thema: Tcl-bestanden en plaatjes
            "--distpath", dist, "--workpath", os.path.join(BOUW, "werk"),
            "--specpath", BOUW]
     if OS == "win":

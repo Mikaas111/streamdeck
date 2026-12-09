@@ -110,77 +110,67 @@ Elke computer bewaart zijn eigen tegels ook lokaal, in de map `tegels` naast het
 
 ## De app installeren
 
-Er zijn twee manieren. Beide zetten de app tussen je gewone programma's en laten hem starten bij inloggen.
+Installeer de app op elke computer waar de streamdeck aan hangt (ook achter de KVM). Daarna start hij vanzelf bij het inloggen en verbindt hij met de streamdeck zodra die er is.
 
-### A. Als gewoon programma (aangeraden)
+### Windows 10/11
 
-Op elke computer één keer, in de map `app/`:
+1. Download **StreamDeck-Setup.exe** van de [nieuwste release](https://github.com/Mikaas111/streamdeck/releases/latest).
+2. Start het bestand.
+   - Het programma is niet ondertekend, dus Windows waarschuwt misschien met "Windows heeft uw pc beschermd".
+   - Kies dan **Meer info** → **Toch uitvoeren**.
+
+Beheerdersrechten zijn niet nodig. De app komt in het Startmenu. Verwijderen gaat via **Instellingen → Apps**.
+
+### macOS en Linux
+
+Plak dit in de Terminal:
+```
+curl -fsSL https://raw.githubusercontent.com/Mikaas111/streamdeck/main/installeer.sh | sh
+```
+Het script haalt de nieuwste versie op en zet hem op de vaste plek:
+
+| | Waar |
+|---|---|
+| macOS (Apple-chip en Intel) | `~/Applications/StreamDeck.app` (Launchpad, Spotlight) |
+| Linux (x86_64) | `~/.local/share/streamdeck-app/` (app-menu) |
+
+Het zet ook starten bij inloggen aan.
+
+- **Linux:** de streamdeck is een seriële poort. Meldt het script dat je in de groep `dialout` moet, voer dan één keer `sudo usermod -aG dialout $USER` uit en log opnieuw in.
+- **macOS:** bij de eerste keer insteken vraagt macOS misschien om het toetsenbord te identificeren. Sluit dat venster gewoon.
+
+### Gebruik
+
+Sluit je het venster, dan draait de app op de achtergrond door. Je haalt het venster terug door de app opnieuw te starten, via het menu, het Startmenu of het Dock. Helemaal stoppen doe je met **Afsluiten**.
+
+Bijwerken gaat daarna met de knop **Updates** in de app (zie hieronder).
+
+### Zelf bouwen (voor ontwikkelaars)
+
+In de map `app/`:
 ```
 python3 bouw_app.py
 ```
-Op Windows: `py bouw_app.py`. Daarvoor is één keer Python nodig, met daarna verder niets. Het script maakt een losstaand programma en installeert het:
+Op Windows is dat `py bouw_app.py`. Het script maakt een eigen bouwomgeving met PyInstaller en de pakketten uit `requirements.txt`, bouwt de app voor dit besturingssysteem en installeert hem op de plekken hierboven.
 
-| | Waar | Starten via |
-|---|---|---|
-| Windows | `%LOCALAPPDATA%\Programs\StreamDeck\` | Startmenu → StreamDeck |
-| macOS | `~/Applications/StreamDeck.app` | Launchpad, Spotlight, Programma's |
-| Linux | `~/.local/share/streamdeck-app/` | App-menu → StreamDeck |
+Je kunt hem ook rechtstreeks met Python draaien: `python3 streamdeck_app.py`, na `pip install -r requirements.txt`. Op Linux heb je daarnaast `python3-tk` en `fonts-noto-color-emoji` nodig.
 
-Het programma heeft het StreamDeck-pictogram. Een nieuwe versie installeer je door het script opnieuw te draaien: het sluit de draaiende app zelf af en start daarna de nieuwe.
+Nog een paar dingen per besturingssysteem:
 
-- **macOS:** het programma is niet ondertekend door Apple. Komt er een waarschuwing, klik dan met rechts op StreamDeck in Programma's en kies **Open**.
-- **Bouwen per OS:** een Windows-programma bouw je op Windows en een Mac-programma op een Mac. Het script gebruikt een eigen bouwomgeving, dus je eigen Python blijft onaangeroerd.
-
-### B. Met Python (zonder bouwen)
-
-Op elke computer achter de KVM één keer:
-
-1. Kopieer de map `app/` naar die computer (bijvoorbeeld naar je thuismap).
-2. Installeer Python 3.10 of nieuwer en de pakketten (zie per OS hieronder).
-3. Start de app één keer: `python3 streamdeck_app.py`. Op Windows kan dat ook door te dubbelklikken op `StreamDeck.pyw`.
-
-Bij die eerste start zet de app zichzelf aan om te starten bij inloggen, en zet hij zichzelf tussen je programma's: in het app-menu (Linux), het Startmenu (Windows) of `~/Applications` (macOS). Bij inloggen start hij zonder venster en verbindt hij vanzelf met de streamdeck zodra die er is. Je zet het weer uit met het vinkje "Start bij inloggen".
-
-Sluit je het venster, dan draait de app op de achtergrond door. Je haalt het venster terug door de app opnieuw te starten, via het menu of het Startmenu, of op macOS via het Dock-icoon. Helemaal stoppen doe je met de knop **Afsluiten**.
-
-### Windows 10/11
-```
-py -m pip install -r requirements.txt
-```
-Installeer Python van python.org en vink "Add python.exe to PATH" aan. Windows heeft geen extra drivers nodig. `pycaw` maakt microfoon dempen sneller; zonder pycaw gaat het via PowerShell en duurt het een seconde of twee.
-
-### macOS
-```
-python3 -m pip install -r requirements.txt
-```
-Gebruik Python van python.org (heeft Tk ingebouwd), of Homebrew met `brew install python-tk`.
-
-- Bij de eerste keer insteken vraagt macOS misschien om het toetsenbord te identificeren. Sluit dat venster gewoon.
-- Microfoon dempen zet het invoervolume op 0, en bij nogmaals drukken terug.
-- Bij `open:` vul je de naam van de app in, bijvoorbeeld `open:Spotify`.
-
-### Linux
-```
-sudo apt install python3-tk python3-serial python3-pil fonts-noto-color-emoji
-sudo usermod -aG dialout $USER     # daarna opnieuw inloggen
-```
-- Microfoon dempen gaat via PipeWire (`wpctl`), PulseAudio (`pactl`) of ALSA.
-- `open:spotify` vindt ook Flatpak- en Snap-apps via het menu.
+- **Microfoon dempen:**
+  - Windows: via `pycaw`.
+  - macOS: het invoervolume gaat naar 0, en bij nogmaals drukken terug.
+  - Linux: via PipeWire (`wpctl`), PulseAudio (`pactl`) of ALSA.
+- **`open:`-tegels:**
+  - macOS: vul de naam van de app in, bijvoorbeeld `open:Spotify`.
+  - Linux: `open:spotify` vindt ook Flatpak- en Snap-apps.
 
 ## Updates
 
-Klik in de app op **Updates…**. De app kijkt in de nieuwste release op GitHub en werkt bij wat je aanvinkt:
+Klik in de app op **Updates**. De app kijkt in de nieuwste release op GitHub en werkt bij wat je aanvinkt:
 
 - **App:** de nieuwe versie wordt naast de huidige uitgepakt. Daarna sluit de app af, wisselt hij de mappen om en start hij de nieuwe versie. Dat werkt alleen voor de geïnstalleerde app. Draai je hem vanuit de broncode, gebruik dan `git pull`.
 - **Firmware:** de streamdeck die nu verbonden is, gaat naar zijn flashmodus. De app zet de nieuwe firmware erop en de streamdeck start opnieuw op. Dat duurt ongeveer 25 seconden; haal hem in die tijd niet los. Tegels, plaatjes en kalibratie blijven staan. Met "opnieuw flashen" kun je ook dezelfde versie er nog een keer op zetten, bijvoorbeeld bij een tweede deck.
-
-**Privé-repo:** zolang de repo privé is, heeft de app een GitHub-token nodig dat de repo mag lezen. Klik in het Updates-venster op **Token maken…**:
-
-1. Kies bij "Repository access" **Only select repositories** en dan deze repo.
-2. Zet bij "Permissions" **Contents** op **Read-only**.
-3. Plak het token in de app.
-
-Het token staat daarna alleen lokaal in `instellingen.json` en kan niets veranderen. Wordt de repo openbaar, dan is geen token nodig.
 
 **Nieuwe versie uitbrengen:**
 

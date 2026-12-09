@@ -8,6 +8,6 @@
    zet ze in een release. De knop "Updates…" in de app vindt die.
 """
 
-APP_VERSIE = 2
+APP_VERSIE = 3
 FIRMWARE_VERSIE = 11
 REPO = "Mikaas111/streamdeck"

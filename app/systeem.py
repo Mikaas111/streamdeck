@@ -330,6 +330,56 @@ def installeer(script):
     bewaar_instellingen(data)
 
 
+def deinstalleer():
+    """Menu-item en starten bij inloggen weghalen (het verwijderprogramma
+    ruimt de app zelf op). Tegels en instellingen blijven staan."""
+    try:
+        zet_autostart(False, "")
+    except Exception:
+        pass
+    n = os_naam()
+    paden = []
+    if n == "linux":
+        basis = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+        paden = [os.path.join(basis, "applications", "streamdeck.desktop"),
+                 os.path.join(basis, "icons", "hicolor", "256x256", "apps", "streamdeck.png")]
+    elif n == "win":
+        paden = [os.path.join(os.environ.get("APPDATA", ""),
+                              r"Microsoft\Windows\Start Menu\Programs", f"{APP_NAAM}.lnk")]
+    for pad in paden:
+        try:
+            os.remove(pad)
+        except OSError:
+            pass
+    data = laad_instellingen()
+    data.pop("snelkoppeling", None)
+    try:
+        bewaar_instellingen(data)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Venster
+# ---------------------------------------------------------------------------
+def donkere_titelbalk(venster):
+    """Windows 10/11: donkere titelbalk bij het donkere thema. (macOS en Linux
+    volgen de titelbalk van het systeem.)"""
+    if os_naam() != "win":
+        return
+    try:
+        import ctypes
+        venster.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(venster.winfo_id())
+        aan = ctypes.c_int(1)
+        for attribuut in (20, 19):           # DWMWA_USE_IMMERSIVE_DARK_MODE (nieuw, oud)
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                    hwnd, attribuut, ctypes.byref(aan), ctypes.sizeof(aan)) == 0:
+                break
+    except Exception:
+        pass
+
+
 # ---------------------------------------------------------------------------
 # Meldingen (alleen gebruikt als het venster verborgen is)
 # ---------------------------------------------------------------------------

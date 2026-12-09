@@ -11,3 +11,5 @@ winrt-Windows.Storage.Streams; sys_platform == "win32"
 # Updates: firmware flashen vanuit de app, en HTTPS-certificaten (macOS-pakketten).
 esptool>=4.7,<5
 certifi
+# Modern thema voor het venster (Windows 11-stijl, donker).
+sv-ttk>=2.6

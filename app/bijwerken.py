@@ -10,9 +10,9 @@ bevat:
     StreamDeck-linux.tar.gz  StreamDeck-windows.zip
     StreamDeck-macos-arm64.zip (Apple-chip)  StreamDeck-macos-x86_64.zip (Intel)
 
-Privé-repo: dan is een GitHub-token nodig dat deze repo mag lezen. Dat
-bewaart de app alleen lokaal (instellingen.json); het gaat alleen naar
-api.github.com, nooit mee naar de downloadserver waar GitHub naar doorverwijst.
+De repo is openbaar: zoeken en downloaden gaat zonder aanmelding. (Een
+token kan nog wel meegegeven worden, bijv. voor een privé-fork; dat gaat dan
+alleen naar api.github.com, nooit mee naar de downloadserver.)
 
 Firmware flashen gebeurt met esptool, net als PlatformIO: de streamdeck gaat
 via de 1200-baud-truc naar zijn bootloader, esptool schrijft de nieuwe
@@ -50,7 +50,6 @@ from acties import os_naam        # noqa: E402
 log = logging.getLogger("streamdeck.update")
 
 API = f"https://api.github.com/repos/{versie.REPO}"
-TOKEN_PAGINA = "https://github.com/settings/personal-access-tokens/new"
 ASSET_VERSIE = "versie.json"
 ASSET_FIRMWARE = "firmware.bin"
 
@@ -99,14 +98,10 @@ def _open(url, token=None, accept="application/vnd.github+json", timeout=20):
         if e.code == 401:
             raise UpdateFout("GitHub weigert het token (verlopen of verkeerd ingevuld?).") from e
         if e.code == 404:
-            if token:
-                raise UpdateFout("Geen release gevonden, of het token mag deze repo niet "
-                                 "lezen.") from e
-            raise UpdateFout("Geen release gevonden. Is de repo privé? Vul dan een "
-                             "GitHub-token in.") from e
+            raise UpdateFout("Er is nog geen versie te downloaden.") from e
         if e.code == 403:
-            raise UpdateFout("GitHub weigert de vraag (te vaak gevraagd? probeer het over "
-                             "een uur opnieuw, of vul een token in).") from e
+            raise UpdateFout("GitHub weigert de vraag (te vaak gevraagd?). Probeer het over "
+                             "een uur opnieuw.") from e
         raise UpdateFout(f"GitHub gaf een fout: {e.code} {e.reason}") from e
     except urllib.error.URLError as e:
         raise UpdateFout(f"Geen verbinding met GitHub: {e.reason}") from e

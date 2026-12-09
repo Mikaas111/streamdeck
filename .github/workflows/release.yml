@@ -65,13 +65,22 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: Compress-Archive -Path bouw/dist/StreamDeck -DestinationPath ${{ matrix.pakket }}
+      - name: Installatieprogramma (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $versie = python -c "import sys; sys.path.insert(0, 'app'); import versie; print(versie.APP_VERSIE)"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersie=$versie" installer\streamdeck.iss
       - name: Inpakken (macOS)
         if: runner.os == 'macOS'
         run: ditto -c -k --keepParent bouw/dist/StreamDeck.app ${{ matrix.pakket }}
       - uses: actions/upload-artifact@v4
         with:
           name: app-${{ matrix.os }}
-          path: ${{ matrix.pakket }}
+          path: |
+            ${{ matrix.pakket }}
+            StreamDeck-Setup.exe
 
   release:
     needs: [firmware, app]

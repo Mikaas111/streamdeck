@@ -18,6 +18,7 @@ Gebruik:
     python streamdeck_app.py               # app openen (of het venster van de al draaiende app tonen)
     python streamdeck_app.py --verborgen   # starten zonder venster (zo start hij bij inloggen)
     python streamdeck_app.py --selftest    # zelftests zonder hardware
+    StreamDeck --stop / --deinstalleer     # voor de installatieprogramma's
     python bouw_app.py                     # als gewoon programma bouwen en installeren
 """
 
@@ -36,6 +37,23 @@ from tkinter import ttk, filedialog, messagebox
 HIER = os.path.dirname(os.path.abspath(__file__))
 if HIER not in sys.path:
     sys.path.insert(0, HIER)
+
+
+def _herstel_omgeving():
+    """De gebouwde app (PyInstaller, Linux) zet LD_LIBRARY_PATH op zijn eigen
+    meegeleverde bibliotheken. Programma's die de app start (busctl, pactl,
+    xdg-open, programma's van een tegel) moeten die van het systeem gebruiken,
+    anders weigeren ze (bijv. busctl: 'OPENSSL_3.4.0 not found'). De app zelf
+    merkt hier niets van: de lader heeft het pad bij het starten al gelezen."""
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        oud = os.environ.get("LD_LIBRARY_PATH_ORIG")
+        if oud is not None:
+            os.environ["LD_LIBRARY_PATH"] = oud
+        else:
+            os.environ.pop("LD_LIBRARY_PATH", None)
+
+
+_herstel_omgeving()
 
 from sdlink import (StreamDeckLink, vind_poorten, poort_vingerafdruk,  # noqa: E402
                     VerbindingWeg, MAX_LABEL, MAX_ACTIE)
@@ -493,6 +511,7 @@ class App(tk.Tk):
 
         self.computer_id, self.computer_naam = systeem.computer_identiteit()
         self.instellingen = systeem.laad_instellingen()
+        self.instellingen.pop("github_token", None)     # bestond even (privé-repo)
         # Eigen tegels lokaal: elk deck dat aansluit krijgt deze set.
         self.opslag = tegelopslag.TegelOpslag(systeem.opslagmap()) if self.computer_id else None
         self.verbinding = None
@@ -511,14 +530,23 @@ class App(tk.Tk):
         self.kolommen, self.rijen, self.afstand = 4, 2, 6
         self.tegels = [("", "") for _ in range(self.aantal)]  # (label, actie)
         self.beelden_aan = [False] * self.aantal
+        self.beeld_data = [None] * self.aantal   # BGR-pixels per tegel (voor het voorbeeld)
+        self._fotos = []                         # Tk vergeet plaatjes zonder referentie
+        # Strook (mic + speakers + wat er speelt) onder de tegels op de streamdeck;
+        # per computer aan/uit, want het geluid is per computer.
+        self._meter = None
+        self._nuspeelt = None
+        self._nuspeelt_tijdelijk = False      # alleen gestart voor de Spotify-modus
+        self._spotify = False                 # Spotify-modus staat open op de streamdeck
+        self._grootmaat = 160
+        self._hoesmaat = 0
 
         # Andere threads mogen Tk niet aanraken: zij zetten functies in deze
         # wachtrij en de hoofdthread voert ze uit.
         self._ui = queue.Queue()
 
-        self._bouw_bovenbalk()
-        self._bouw_tegelrooster()
-        self._bouw_statusbalk()
+        self._pas_thema_toe()
+        self._bouw_venster()
 
         self.protocol("WM_DELETE_WINDOW", self.verberg)
         if sys.platform == "darwin":
@@ -588,80 +616,153 @@ class App(tk.Tk):
             self.after(self._ui_interval(), self._verwerk_ui)
 
     # ------------------------------------------------------------------ UI --
-    # Breedte van lange teksten: zo breed als het tegelraster, niet breder.
-    TEKSTBREEDTE = 480
+    RAND = 14                 # rand van het "apparaat" rond het scherm in het voorbeeld
+    KLEUR_TEKST = "#e6e8ec"
+    KLEUR_ZACHT = "#9aa1ad"
+    KLEUR_ACCENT = "#4c9aff"
+    KLEUR_GOED = "#4ade80"
+    KLEUR_LET = "#fbbf24"
+    KLEUR_FOUT = "#f87171"
 
-    def _bouw_bovenbalk(self):
-        self.verbindingslabel = ttk.Label(self, text="○ Wachten op de streamdeck…",
-                                          foreground="#b26a00")
-        self.verbindingslabel.pack(side=tk.TOP, anchor=tk.W, padx=8, pady=(8, 4))
+    def _pas_thema_toe(self):
+        """Donker thema (sv-ttk: Windows 11-stijl), passend bij de streamdeck zelf."""
+        stijl = ttk.Style(self)
+        try:
+            import sv_ttk
+            sv_ttk.set_theme("dark", self)
+        except Exception as e:                # zonder sv-ttk: gewone ttk, ook goed
+            log.info("thema niet geladen: %s", e)
+        self.KLEUR_ACHTERGROND = stijl.lookup("TFrame", "background") or "#1c1c1c"
+        self.configure(bg=self.KLEUR_ACHTERGROND)
+        import tkinter.font as tkfont
+        namen = set(tkfont.names(self))
+        self.LETTER_TITEL = ("SunValleySubtitleFont" if "SunValleySubtitleFont" in namen
+                             else ("TkDefaultFont", 15, "bold"))
+        self.LETTER_KLEIN = ("SunValleyCaptionFont" if "SunValleyCaptionFont" in namen
+                             else ("TkDefaultFont", 9))
+        # Letters voor het voorbeeld van het deck (breedtes worden gemeten).
+        basis = tkfont.nametofont("TkDefaultFont", root=self)
+        self._f_tegel = basis.copy()
+        self._f_tegel.configure(size=-13)
+        self._f_vol = basis.copy()
+        self._f_vol.configure(size=-14, weight="bold")
+        self._f_titel = basis.copy()
+        self._f_titel.configure(size=-14)
+        self._f_artiest = basis.copy()
+        self._f_artiest.configure(size=-12)
+        stijl.configure("Titel.TLabel", font=self.LETTER_TITEL)
+        stijl.configure("Zacht.TLabel", foreground=self.KLEUR_ZACHT)
+        stijl.configure("Klein.TLabel", foreground=self.KLEUR_ZACHT, font=self.LETTER_KLEIN)
+        stijl.configure("Let.TLabel", foreground=self.KLEUR_LET)
+        stijl.configure("Fout.TLabel", foreground=self.KLEUR_FOUT)
+        stijl.configure("Verbonden.TLabel", foreground=self.KLEUR_GOED)
+        stijl.configure("Wachten.TLabel", foreground=self.KLEUR_LET)
+        systeem.donkere_titelbalk(self)
 
-    def _bouw_profielbalk(self):
-        ttk.Label(self, text="Tegels van:").pack(side=tk.TOP, anchor=tk.W, padx=8)
-        balk = ttk.Frame(self, padding=(8, 0, 8, 4))
-        balk.pack(side=tk.TOP, fill=tk.X)
+    def _stijl(self, naam, anders):
+        """Stijl `naam` als het thema hem kent (bijv. Switch.TCheckbutton), anders `anders`."""
+        try:
+            ttk.Style(self).layout(naam)
+            return naam
+        except tk.TclError:
+            return anders
+
+    def _nieuw_venster(self, titel, ouder=None):
+        """Dialoogvenster in de stijl van de app; geeft (venster, binnenkant)."""
+        d = tk.Toplevel(ouder or self)
+        d.title(titel)
+        d.transient(ouder or self)
+        d.resizable(False, False)
+        d.configure(bg=self.KLEUR_ACHTERGROND)
+        f = ttk.Frame(d, padding=(18, 16))
+        f.pack(fill=tk.BOTH, expand=True)
+        systeem.donkere_titelbalk(d)
+        return d, f
+
+    def _bouw_venster(self):
+        sb, sh = self.geometrie[0], self.geometrie[1]
+        breedte = sb + 2 * self.RAND
+        hoofd = ttk.Frame(self, padding=(20, 16, 20, 14))
+        hoofd.pack(fill=tk.BOTH, expand=True)
+        self._hoofd = hoofd
+
+        # Kop: pictogram, naam en de verbinding
+        kop = ttk.Frame(hoofd)
+        kop.pack(fill=tk.X)
+        try:
+            self._kop_icoon = tk.PhotoImage(file=systeem.pictogram("png")).subsample(8, 8)
+            ttk.Label(kop, image=self._kop_icoon).pack(side=tk.LEFT, padx=(0, 10))
+        except tk.TclError:
+            pass
+        ttk.Label(kop, text="StreamDeck", style="Titel.TLabel").pack(side=tk.LEFT)
+        self.verbindingslabel = ttk.Label(kop, text="○  Wachten op de streamdeck…",
+                                          style="Wachten.TLabel", foreground=self.KLEUR_LET)
+        self.verbindingslabel.pack(side=tk.RIGHT)
+
+        # Welke set tegels
+        rij = ttk.Frame(hoofd)
+        rij.pack(fill=tk.X, pady=(16, 8))
+        self._profielrij = rij
+        ttk.Label(rij, text="Tegels van", style="Zacht.TLabel", foreground=self.KLEUR_ZACHT).pack(side=tk.LEFT, padx=(0, 10))
         self.profiel_var = tk.StringVar()
-        # Smal beginnen en meegroeien: het tegelraster bepaalt de vensterbreedte.
-        self.profiel_keuze = ttk.Combobox(balk, textvariable=self.profiel_var, state="disabled",
+        # Smal beginnen en meegroeien: het voorbeeld bepaalt de vensterbreedte.
+        self.profiel_keuze = ttk.Combobox(rij, textvariable=self.profiel_var, state="disabled",
                                           width=10)
-        self.profiel_keuze.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 4))
+        self.profiel_keuze.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.profiel_keuze.bind("<<ComboboxSelected>>", lambda e: self._kies_profiel())
-        self.profiel_weg_knop = ttk.Button(balk, text="Verwijderen", state=tk.DISABLED,
+        self.profiel_weg_knop = ttk.Button(rij, text="Verwijderen", state=tk.DISABLED,
                                            command=self._verwijder_profiel)
-        self.profiel_weg_knop.pack(side=tk.LEFT)
-        self.profiel_uitleg = ttk.Label(self, text="", foreground="#a05a00",
-                                        wraplength=self.TEKSTBREEDTE)
-        self.profiel_uitleg.pack(side=tk.TOP, anchor=tk.W, padx=8)
+        # alleen in beeld als de getoonde set van een andere computer is (zie
+        # _werk_profieluitleg_bij)
+        self.profiel_uitleg = ttk.Label(hoofd, text="", style="Let.TLabel", foreground=self.KLEUR_LET, wraplength=breedte,
+                                        justify=tk.LEFT)
 
-    def _bouw_tegelrooster(self):
-        self._bouw_profielbalk()
-        rooster = tk.Frame(self)
-        rooster.pack(side=tk.TOP, padx=8)
-        self.canvas = tk.Canvas(rooster, width=self.geometrie[0], height=self.geometrie[1],
-                                bg="#20242b", highlightthickness=0)
-        self.canvas.pack()
-        ttk.Label(self, text="Klik op een tegel om hem in te stellen. Venster sluiten = "
-                             "verbergen: de app blijft op de achtergrond draaien.",
-                  foreground="#666", wraplength=self.TEKSTBREEDTE).pack(
-            side=tk.TOP, padx=8, pady=(4, 0), anchor=tk.W)
-        self.teken_tegels()
+        # Het deck zelf, zoals het eruitziet
+        self.canvas = tk.Canvas(hoofd, width=breedte, height=sh + 2 * self.RAND,
+                                bg=self.KLEUR_ACHTERGROND, highlightthickness=0)
+        self.canvas.pack(pady=(4, 0))
+        self.HINT = "Klik op een tegel om hem in te stellen."
+        self.hint = ttk.Label(hoofd, text=self.HINT, style="Klein.TLabel", foreground=self.KLEUR_ZACHT)
+        self.hint.pack(pady=(8, 14))
 
-    def _bouw_statusbalk(self):
-        balk = ttk.Frame(self, padding=(8, 6, 8, 0))
-        balk.pack(side=tk.TOP, fill=tk.X)
-        ttk.Button(balk, text="Kalibreren", command=self.kalibreer).pack(side=tk.LEFT)
-        ttk.Button(balk, text="Updates…", command=self.updates).pack(side=tk.LEFT, padx=(4, 0))
+        # Instellingen
+        kaart = ttk.Frame(hoofd, style=self._stijl("Card.TFrame", "TFrame"), padding=(16, 10))
+        kaart.pack(fill=tk.X)
+        kaart.columnconfigure(0, weight=1)
+        schakelaar = self._stijl("Switch.TCheckbutton", "TCheckbutton")
         self.autostart_var = tk.BooleanVar(value=self._autostart_nu())
-        ttk.Button(balk, text="Afsluiten", command=self.afsluiten).pack(side=tk.RIGHT)
-        balk = ttk.Frame(self, padding=(8, 4, 8, 0))        # tweede regel: de vinkjes
-        balk.pack(side=tk.TOP, fill=tk.X)
-        ttk.Checkbutton(balk, text="Start bij inloggen", variable=self.autostart_var,
-                        command=self._wissel_autostart).pack(side=tk.LEFT, padx=(0, 12))
-        # Niveaubalken (mic + speakers) in de lege banden op de streamdeck;
-        # per computer aan/uit, want het geluid is per computer.
-        self._meter = None
-        self._nuspeelt = None
-        self._nuspeelt_tijdelijk = False      # alleen gestart voor de Spotify-modus
-        self._spotify = False                 # Spotify-modus staat open op de streamdeck
-        self._grootmaat = 160
-        self._hoesmaat = 0
+        ttk.Checkbutton(kaart, text="Starten bij inloggen", variable=self.autostart_var,
+                        command=self._wissel_autostart, style=schakelaar).grid(
+            row=0, column=0, sticky=tk.W, pady=5)
         self.niveau_var = tk.BooleanVar(value=bool(self.instellingen.get("niveaubalk")))
         kan, _ = niveau.ondersteund()
-        ttk.Checkbutton(balk, text="Strook", variable=self.niveau_var,
-                        command=self._wissel_niveaubalk,
-                        state=tk.NORMAL if kan else tk.DISABLED).pack(side=tk.LEFT)
-        ttk.Button(balk, text="Instellen…", command=self._niveaubalk_instellen,
-                   state=tk.NORMAL if kan else tk.DISABLED).pack(side=tk.LEFT, padx=(4, 0))
+        ttk.Checkbutton(kaart, text="Strook onder de tegels",
+                        variable=self.niveau_var, command=self._wissel_niveaubalk,
+                        style=schakelaar, state=tk.NORMAL if kan else tk.DISABLED).grid(
+            row=1, column=0, sticky=tk.W, pady=5)
+        ttk.Button(kaart, text="Instellen…", command=self._niveaubalk_instellen,
+                   state=tk.NORMAL if kan else tk.DISABLED).grid(row=1, column=1, sticky=tk.E)
 
-        self.statusLabel = ttk.Label(self, text="", anchor=tk.W, wraplength=self.TEKSTBREEDTE)
-        self.statusLabel.pack(side=tk.TOP, fill=tk.X, padx=8, pady=(4, 8))
+        # Knoppen
+        voet = ttk.Frame(hoofd)
+        voet.pack(fill=tk.X, pady=(14, 0))
+        ttk.Button(voet, text="Kalibreren", command=self.kalibreer).pack(side=tk.LEFT)
+        ttk.Button(voet, text="Updates", command=self.updates).pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Button(voet, text="Afsluiten", command=self.afsluiten).pack(side=tk.RIGHT)
+        self.statusLabel = ttk.Label(hoofd, text="", style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=breedte,
+                                     justify=tk.LEFT)
+        self.statusLabel.pack(fill=tk.X, pady=(12, 0))
+        self.teken_tegels()
 
     def _status(self, tekst, fout=False):
-        self.statusLabel.config(text=tekst, foreground="#b3261e" if fout else "")
+        self.statusLabel.config(text=tekst, style="Fout.TLabel" if fout else "Klein.TLabel",
+                                foreground=self.KLEUR_FOUT if fout else self.KLEUR_ZACHT)
 
     def _zet_verbindingsstatus(self, tekst, verbonden):
-        self.verbindingslabel.config(text=("● " if verbonden else "○ ") + tekst,
-                                     foreground="#2e7d32" if verbonden else "#b26a00")
+        if verbonden:
+            tekst = "Verbonden"                # de poortnaam zegt de gebruiker niets
+        self.verbindingslabel.config(text=("●  " if verbonden else "○  ") + tekst,
+                                     foreground=self.KLEUR_GOED if verbonden else self.KLEUR_LET)
 
     # ------------------------------------------------------ tonen/verbergen --
     def toon(self):
@@ -895,12 +996,7 @@ class App(tk.Tk):
         """Kies welke microfoon en welke speakers de strook volgt (of niets)."""
         apparaten = niveau.lijst_apparaten()
         mac = acties.os_naam() == "mac"
-        d = tk.Toplevel(self)
-        d.title("Strook instellen")
-        d.transient(self)
-        d.resizable(False, False)
-        f = ttk.Frame(d, padding=12)
-        f.pack(fill=tk.BOTH, expand=True)
+        d, f = self._nieuw_venster("Strook instellen")
         keuzes = []
         for rij, (sleutel, soort, label, standaard) in enumerate((
                 ("strook_mic", "mic", "Microfoon:", niveau.STANDAARD_MIC),
@@ -929,8 +1025,8 @@ class App(tk.Tk):
         else:
             uitleg = ("Kies minstens één. Een pictogram wordt rood als er geluid is (praten, "
                       "muziek). 'Standaard' volgt vanzelf je systeeminstelling.")
-        ttk.Label(f, text=uitleg, foreground="#666", wraplength=420, justify=tk.LEFT).grid(
-            row=3, column=0, columnspan=2, sticky=tk.W, pady=(8, 8))
+        ttk.Label(f, text=uitleg, style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=420, justify=tk.LEFT).grid(
+            row=3, column=0, columnspan=2, sticky=tk.W, pady=(10, 12))
 
         def opslaan():
             gekozen = []
@@ -951,7 +1047,8 @@ class App(tk.Tk):
         knoppen = ttk.Frame(f)
         knoppen.grid(row=4, column=0, columnspan=2, sticky=tk.E)
         ttk.Button(knoppen, text="Annuleren", command=d.destroy).pack(side=tk.RIGHT)
-        ttk.Button(knoppen, text="Opslaan", command=opslaan).pack(side=tk.RIGHT, padx=4)
+        ttk.Button(knoppen, text="Opslaan", command=opslaan,
+                   style=self._stijl("Accent.TButton", "TButton")).pack(side=tk.RIGHT, padx=(0, 8))
 
     # ------------------------------------------------------------ autostart --
     def _bewaar_instellingen(self):
@@ -1097,17 +1194,22 @@ class App(tk.Tk):
 
     def _werk_profieluitleg_bij(self):
         anders = self.bewerkt_profiel != self.eigen_profiel
-        self.profiel_weg_knop.config(
-            state=tk.NORMAL if self.bewerkt_profiel not in (0, self.eigen_profiel) else tk.DISABLED)
+        kan_weg = self.bewerkt_profiel not in (0, self.eigen_profiel)
+        self.profiel_weg_knop.config(state=tk.NORMAL if kan_weg else tk.DISABLED)
+        if kan_weg:
+            self.profiel_weg_knop.pack(side=tk.LEFT, padx=(8, 0))
+        else:
+            self.profiel_weg_knop.pack_forget()
         if anders:
             naam = next((w for n, w in self._profielen if n == self.bewerkt_profiel), "")
             self.profiel_uitleg.config(
                 text=f"Je bewerkt nu: {naam}. De streamdeck toont die tegels zolang dit "
-                     "venster open is; daarna weer die van deze computer. Let op: heeft die "
-                     "computer zelf de app, dan zet die bij het verbinden zijn eigen "
-                     "(lokaal bewaarde) tegels terug.")
+                     "venster open is. Heeft die computer zelf de app, dan zet die bij het "
+                     "verbinden zijn eigen tegels terug.")
+            self.profiel_uitleg.pack(after=self._profielrij, fill=tk.X, pady=(0, 8))
         else:
             self.profiel_uitleg.config(text="")
+            self.profiel_uitleg.pack_forget()
 
     def _kies_profiel(self):
         nummer = next((n for n, w in self._profielen if w == self.profiel_var.get()), None)
@@ -1186,16 +1288,34 @@ class App(tk.Tk):
             self.kolommen, self.rijen, self.afstand = kol, rij, afstand
             self.tegels = [("", "") for _ in range(self.aantal)]
             self.beelden_aan = [False] * self.aantal
-            self.canvas.config(width=sb, height=sh)
+            self.beeld_data = [None] * self.aantal
+            self.canvas.config(width=sb + 2 * self.RAND, height=sh + 2 * self.RAND)
             tegels = self.verbinding.lijst()
             for i in range(self.aantal):
                 if i in tegels:
                     self.tegels[i] = tegels[i]
                 self.beelden_aan[i] = self.verbinding.beeld_bestaat(i)
+            self._laad_voorbeeldplaatjes(tb)
             self.teken_tegels()
             self.bewaker.reset()
         except Exception as e:
             self._fout("Tegels laden mislukt", e)
+
+    def _laad_voorbeeldplaatjes(self, maat):
+        """Plaatjes voor het voorbeeld: van de eigen tegels uit de lokale kopie
+        (geen verkeer), van andere sets van de streamdeck zelf (firmware 9+)."""
+        eigen = (self.opslag is not None and self.opslag.bestaat and self.eigen_profiel != 0
+                 and self.bewerkt_profiel == self.eigen_profiel)
+        for i in range(self.aantal):
+            if not self.beelden_aan[i]:
+                continue
+            try:
+                if eigen:
+                    self.beeld_data[i] = self.opslag.beeld(i, maat)
+                elif self.verbinding.versie >= tegelopslag.FIRMWARE_TERUGLEZEN:
+                    self.beeld_data[i] = self.verbinding.lees_beeld(i)
+            except Exception as e:
+                log.debug("voorbeeldplaatje %s: %s", i, e)
 
     def _actie_klaar(self, tegel, actie, tekst, fout):
         self.bewaker.nu()                    # bijv. microfoon net gedempt: streep meteen goed
@@ -1212,76 +1332,60 @@ class App(tk.Tk):
         if self._updatevenster is not None and self._updatevenster.winfo_exists():
             self._updatevenster.lift()
             return
-        d = tk.Toplevel(self)
+        d, f = self._nieuw_venster("Updates")
         self._updatevenster = d
-        d.title("Updates")
-        d.transient(self)
-        d.resizable(False, False)
-        f = ttk.Frame(d, padding=12)
-        f.pack(fill=tk.BOTH, expand=True)
         f.columnconfigure(1, weight=1)
 
-        ttk.Label(f, text="App op deze computer:").grid(row=0, column=0, sticky=tk.W)
-        ttk.Label(f, text=f"versie {versie.APP_VERSIE}").grid(row=0, column=1, sticky=tk.W)
-        ttk.Label(f, text="Firmware streamdeck:").grid(row=1, column=0, sticky=tk.W)
+        ttk.Label(f, text="Updates", style="Titel.TLabel").grid(row=0, column=0, columnspan=2,
+                                                              sticky=tk.W, pady=(0, 10))
+        for rij, tekst in ((1, "App op deze computer"), (2, "Firmware van de streamdeck"),
+                           (3, "Nieuwste versie")):
+            ttk.Label(f, text=tekst, style="Zacht.TLabel", foreground=self.KLEUR_ZACHT).grid(row=rij, column=0, sticky=tk.W,
+                                                                pady=2, padx=(0, 16))
+        ttk.Label(f, text=f"versie {versie.APP_VERSIE}").grid(row=1, column=1, sticky=tk.W)
         fw_label = ttk.Label(f)
-        fw_label.grid(row=1, column=1, sticky=tk.W)
-        ttk.Label(f, text="Nieuwste versie:").grid(row=2, column=0, sticky=tk.W)
-        nieuw_label = ttk.Label(f, text="nog niet gezocht")
-        nieuw_label.grid(row=2, column=1, sticky=tk.W)
+        fw_label.grid(row=2, column=1, sticky=tk.W)
+        nieuw_label = ttk.Label(f, text="zoeken…")
+        nieuw_label.grid(row=3, column=1, sticky=tk.W)
 
         app_var = tk.BooleanVar(value=False)
         fw_var = tk.BooleanVar(value=False)
         app_vink = ttk.Checkbutton(f, text="App bijwerken", variable=app_var, state=tk.DISABLED)
-        app_vink.grid(row=3, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
+        app_vink.grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=(14, 0))
         fw_vink = ttk.Checkbutton(f, text="Firmware van de streamdeck bijwerken",
                                   variable=fw_var, state=tk.DISABLED)
-        fw_vink.grid(row=4, column=0, columnspan=2, sticky=tk.W)
+        fw_vink.grid(row=5, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
 
-        tf = ttk.LabelFrame(f, text="GitHub-token (alleen nodig zolang de repo privé is)",
-                            padding=8)
-        tf.grid(row=5, column=0, columnspan=2, sticky=tk.EW, pady=(10, 0))
-        tf.columnconfigure(0, weight=1)
-        token_var = tk.StringVar(value=self.instellingen.get("github_token", ""))
-        ttk.Entry(tf, textvariable=token_var, show="•", width=36).grid(row=0, column=0,
-                                                                         sticky=tk.EW)
-
-        def token_maken():
-            import webbrowser
-            webbrowser.open(bijwerken.TOKEN_PAGINA)
-        ttk.Button(tf, text="Token maken…", command=token_maken).grid(row=0, column=1,
-                                                                       padx=(4, 0))
-        ttk.Label(tf, foreground="#666", wraplength=400, justify=tk.LEFT,
-                  text=f"Kies op GitHub 'Only select repositories' → {versie.REPO} en bij "
-                       "Permissions 'Contents: Read-only'. Het token blijft alleen op deze "
-                       "computer en kan niets veranderen.").grid(row=1, column=0, columnspan=2,
-                                                                 sticky=tk.W, pady=(4, 0))
-
-        voortgang = ttk.Label(f, text="", wraplength=420, justify=tk.LEFT)
-        voortgang.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(10, 0))
+        voortgang = ttk.Label(f, text="", style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=380, justify=tk.LEFT)
+        voortgang.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(12, 0))
         knoppen = ttk.Frame(f)
-        knoppen.grid(row=7, column=0, columnspan=2, sticky=tk.EW, pady=(10, 0))
-        zoek_knop = ttk.Button(knoppen, text="Zoeken")
+        knoppen.grid(row=7, column=0, columnspan=2, sticky=tk.EW, pady=(16, 0))
+        zoek_knop = ttk.Button(knoppen, text="Opnieuw zoeken")
         zoek_knop.pack(side=tk.LEFT)
         ttk.Button(knoppen, text="Sluiten", command=d.destroy).pack(side=tk.RIGHT)
-        werk_knop = ttk.Button(knoppen, text="Bijwerken", state=tk.DISABLED)
-        werk_knop.pack(side=tk.RIGHT, padx=4)
+        werk_knop = ttk.Button(knoppen, text="Bijwerken", state=tk.DISABLED,
+                               style=self._stijl("Accent.TButton", "TButton"))
+        werk_knop.pack(side=tk.RIGHT, padx=(0, 8))
         gevonden = {}
+
+        def werk_knop_bij(*_):
+            aan = gevonden and (app_var.get() or fw_var.get()) and not self.update_bezig
+            werk_knop.config(state=tk.NORMAL if aan else tk.DISABLED)
+        app_var.trace_add("write", werk_knop_bij)
+        fw_var.trace_add("write", werk_knop_bij)
 
         def zet(label, tekst, fout=False):
             if d.winfo_exists():
-                label.config(text=tekst, foreground="#b3261e" if fout else "")
+                kleur = (self.KLEUR_FOUT if fout else
+                         self.KLEUR_ZACHT if label is voortgang else self.KLEUR_TEKST)
+                label.config(text=tekst, foreground=kleur)
 
         def ververs_firmware():
             link = self.verbinding
             zet(fw_label, f"versie {link.versie}" if link else "niet verbonden")
 
         def token():
-            t = token_var.get().strip()
-            if t != self.instellingen.get("github_token", ""):
-                self.instellingen["github_token"] = t
-                self._bewaar_instellingen()
-            return t or None
+            return None                       # openbare repo: geen aanmelding nodig
 
         def toon(rel):
             gevonden.clear()
@@ -1312,7 +1416,7 @@ class App(tk.Tk):
                 fw_vink.config(text="Firmware van de streamdeck bijwerken"
                                     + ("" if nieuwer else " (opnieuw flashen)"), state=tk.NORMAL)
                 fw_var.set(nieuwer)
-            werk_knop.config(state=tk.NORMAL)
+            werk_knop_bij()
             if app_var.get() or fw_var.get():
                 zet(voortgang, "Er is een nieuwe versie. Klik op Bijwerken.")
             else:
@@ -1464,66 +1568,126 @@ class App(tk.Tk):
         return (x0 + (i % self.kolommen) * (tb + self.afstand),
                 y0 + (i // self.kolommen) * (th + self.afstand))
 
+    @staticmethod
+    def _afgerond(c, x0, y0, x1, y1, r, **kw):
+        """Rechthoek met ronde hoeken op een canvas."""
+        punten = [x0 + r, y0, x1 - r, y0, x1, y0, x1, y0 + r, x1, y1 - r, x1, y1,
+                  x1 - r, y1, x0 + r, y1, x0, y1, x0, y1 - r, x0, y0 + r, x0, y0]
+        return c.create_polygon(punten, smooth=True, **kw)
+
+    def _tegel_foto(self, i, maat):
+        """Plaatje van tegel i voor het voorbeeld, of None."""
+        data = self.beeld_data[i] if i < len(self.beeld_data) else None
+        if not data or len(data) != maat * maat * 3 or not heeft_pillow():
+            return None
+        try:
+            from PIL import Image, ImageTk
+            b, g, r = Image.frombytes("RGB", (maat, maat), bytes(data)).split()   # BGR
+            foto = ImageTk.PhotoImage(Image.merge("RGB", (r, g, b)), master=self)
+        except Exception as e:
+            log.debug("voorbeeldplaatje %s: %s", i, e)
+            return None
+        self._fotos.append(foto)
+        return foto
+
+    def _tegel_hover(self, i, aan):
+        c = self.canvas
+        c.itemconfig(f"rand{i}", outline=self.KLEUR_ACCENT if aan else "")
+        c.config(cursor="hand2" if aan else "")
+        if aan:
+            label, actie = self.tegels[i]
+            wat = beschrijf(actie) or "nog niets ingesteld"
+            self.hint.config(text=f"Tegel {i + 1}: {wat}")
+        else:
+            self.hint.config(text=self.HINT)
+
+    @staticmethod
+    def _teken_mic(c, x, y, kleur):
+        """Microfoon zoals de streamdeck hem tekent (midden op x, y)."""
+        c.create_oval(x - 5, y - 12, x + 5, y - 2, fill=kleur, outline="")
+        c.create_rectangle(x - 5, y - 7, x + 5, y + 1, fill=kleur, outline="")
+        c.create_oval(x - 5, y - 4, x + 5, y + 6, fill=kleur, outline="")
+        c.create_arc(x - 9, y - 7, x + 9, y + 9, start=180, extent=180, style=tk.ARC,
+                     outline=kleur, width=2)
+        c.create_line(x, y + 9, x, y + 13, fill=kleur, width=2)
+        c.create_line(x - 5, y + 13, x + 5, y + 13, fill=kleur, width=2)
+
+    @staticmethod
+    def _teken_speaker(c, x, y, kleur):
+        """Luidspreker met twee geluidsgolven (midden op x, y)."""
+        c.create_polygon(x - 12, y - 4, x - 6, y - 4, x + 1, y - 10, x + 1, y + 10,
+                         x - 6, y + 4, x - 12, y + 4, fill=kleur, outline="")
+        for r in (6, 11):
+            c.create_arc(x + 2 - r, y - r, x + 2 + r, y + r, start=-45, extent=90,
+                         style=tk.ARC, outline=kleur, width=2)
+
     def teken_tegels(self):
-        self.canvas.delete("all")
+        """Voorbeeld van de streamdeck: zelfde raster, kleuren en plaatjes als op
+        het scherm zelf, in een donkere rand zoals het apparaat."""
+        c = self.canvas
+        c.delete("all")
+        self._fotos = []
         sb, sh, tb, th = self.geometrie
-        max_tekens = max(2, (tb - 12) // 9)
+        R = self.RAND
+        self._afgerond(c, 1, 1, sb + 2 * R - 1, sh + 2 * R - 1, 18,
+                       fill="#0d0f13", outline="#2c323c", width=1)
+        c.create_rectangle(R, R, R + sb, R + sh, fill="#000000", outline="")
+
+        def past(tekst, letter, breedte):
+            """Tekst inkorten (met …) tot hij in `breedte` pixels past."""
+            if letter.measure(tekst) <= breedte:
+                return tekst
+            while tekst and letter.measure(tekst + "…") > breedte:
+                tekst = tekst[:-1]
+            return tekst + "…"
 
         for i in range(self.aantal):
-            bx, by = self._tegel_pos(i)
+            x, y = self._tegel_pos(i)
+            x, y = x + R, y + R
             tag = f"tile{i}"
             label, actie = self.tegels[i]
-            beeld = self.beelden_aan[i]
-
-            kleur = "#0b0c0f" if beeld else TEGEL_KLEUREN[i % len(TEGEL_KLEUREN)]
-            self.canvas.create_rectangle(bx, by, bx + tb, by + th, fill=kleur,
-                                         outline="#3a4150", tags=(tag,))
-            toon = label if label else str(i + 1)
-            if len(toon) > max_tekens:
-                toon = toon[:max_tekens] + "…"
-            self.canvas.create_text(bx + tb / 2, by + th / 2 - 8, text=toon,
-                                    fill="#dfe4ec" if beeld else "white",
-                                    font=("TkDefaultFont", 11), tags=(tag,))
-            omschrijving = beschrijf(actie)
-            if omschrijving:
-                maxlen = max(2, (tb - 8) // 7)
-                if len(omschrijving) > maxlen:
-                    omschrijving = omschrijving[:maxlen - 1] + "…"
-                self.canvas.create_text(bx + tb / 2, by + th - 16, text=omschrijving,
-                                        fill="#cfd6e4", font=("TkDefaultFont", 9), tags=(tag,))
-            if beeld:
-                self.canvas.create_text(bx + 8, by + 8, text="plaatje", anchor=tk.NW,
-                                        fill="#7dd3fc", font=("TkDefaultFont", 8), tags=(tag,))
-
+            foto = self._tegel_foto(i, tb) if self.beelden_aan[i] else None
+            if foto is not None:
+                c.create_image(x, y, image=foto, anchor=tk.NW, tags=(tag,))
+            else:
+                kleur = "#15181d" if self.beelden_aan[i] else TEGEL_KLEUREN[i % len(TEGEL_KLEUREN)]
+                c.create_rectangle(x, y, x + tb, y + th, fill=kleur, outline="", tags=(tag,))
+                toon = past(label if label else str(i + 1), self._f_tegel, tb - 10)
+                c.create_text(x + tb / 2, y + th / 2, text=toon, fill="white",
+                              font=self._f_tegel, tags=(tag,))
+                if self.beelden_aan[i]:      # plaatje dat (nog) niet te tonen is
+                    c.create_text(x + tb / 2, y + th - 14, text="plaatje", fill=self.KLEUR_ZACHT,
+                                  font=self._f_artiest, tags=(tag,))
+            c.create_rectangle(x - 3, y - 3, x + tb + 3, y + th + 3, outline="", width=2,
+                               tags=(tag, f"rand{i}"))
             # Klik op élk onderdeel van de tegel opent het instelvenster.
-            self.canvas.tag_bind(tag, "<Button-1>", lambda e, i=i: self.bewerk_tegel(i))
-            self.canvas.tag_bind(tag, "<Enter>", lambda e: self.canvas.config(cursor="hand2"))
-            self.canvas.tag_bind(tag, "<Leave>", lambda e: self.canvas.config(cursor=""))
+            c.tag_bind(tag, "<Button-1>", lambda e, i=i: self.bewerk_tegel(i))
+            c.tag_bind(tag, "<Enter>", lambda e, i=i: self._tegel_hover(i, True))
+            c.tag_bind(tag, "<Leave>", lambda e, i=i: self._tegel_hover(i, False))
 
         if self.balk_actief:
             # Voorbeeld van de strook: [mic] [speaker] 60%  titel/artiest  [hoes]
             rasterH = self.rijen * th + (self.rijen - 1) * self.afstand
-            sy = self.afstand + rasterH + self.afstand
-            sh_strook = sh - self.afstand - sy
-            midden = sy + sh_strook / 2
-            x = self._tegel_pos(0)[0]
-            x_rechts = self._tegel_pos(self.kolommen - 1)[0] + tb
-            hoes = min(sh_strook, 96)
-            for teken in ("🎤", "🔊"):
-                self.canvas.create_text(x + 15, midden, text=teken, fill="#8a919e",
-                                        font=("TkDefaultFont", 16))
-                x += 40
-            self.canvas.create_text(x - 4, midden, text="60%", anchor=tk.W, fill="#cfd6e4",
-                                    font=("TkDefaultFont", 12, "bold"))
+            sy = R + self.afstand + rasterH + self.afstand
+            hoogte = R + sh - self.afstand - sy
+            midden = sy + hoogte / 2
+            x = R + self._tegel_pos(0)[0]
+            x_rechts = R + self._tegel_pos(self.kolommen - 1)[0] + tb
+            hoes = min(hoogte, 96)
+            self._teken_mic(c, x + 12, midden, "#8a919e")
+            self._teken_speaker(c, x + 46, midden, "#8a919e")
             x += 66
-            self.canvas.create_text(x, midden - 10, text="Titel van het nummer", anchor=tk.W,
-                                    fill="#cfd6e4", font=("TkDefaultFont", 12))
-            self.canvas.create_text(x, midden + 12, text="Artiest", anchor=tk.W,
-                                    fill="#7a8190", font=("TkDefaultFont", 10))
-            self.canvas.create_rectangle(x_rechts - hoes, sy, x_rechts, sy + hoes,
-                                         fill="#1a1d23", outline="#3a4150")
-            self.canvas.create_text(x_rechts - hoes / 2, sy + hoes / 2, text="♪",
-                                    fill="#5a6170", font=("TkDefaultFont", 16))
+            c.create_text(x, midden, text="60%", anchor=tk.W, fill="#cfd6e4", font=self._f_vol)
+            x += self._f_vol.measure("100%") + 14
+            ruimte = x_rechts - hoes - 10 - x
+            c.create_text(x, midden - 10, text=past("Titel van het nummer", self._f_titel, ruimte),
+                          anchor=tk.W, fill="#cfd6e4", font=self._f_titel)
+            c.create_text(x, midden + 11, text=past("Artiest", self._f_artiest, ruimte),
+                          anchor=tk.W, fill="#7a8190", font=self._f_artiest)
+            c.create_rectangle(x_rechts - hoes, sy, x_rechts, sy + hoes, fill="#22252b",
+                               outline="")
+            c.create_text(x_rechts - hoes / 2, sy + hoes / 2, text="♪", fill="#5a6170",
+                          font=("TkDefaultFont", -22))
 
     # ----------------------------------------------------------- instellen --
     def bewerk_tegel(self, i):
@@ -1535,24 +1699,19 @@ class App(tk.Tk):
         if self._editor is not None and self._editor.winfo_exists():
             self._editor.destroy()
 
-        venster = tk.Toplevel(self)
+        venster, frame = self._nieuw_venster(f"Tegel {i + 1} instellen")
         self._editor = venster
-        venster.title(f"Tegel {i + 1} instellen")
-        venster.transient(self)
-        venster.resizable(False, False)
-        frame = ttk.Frame(venster, padding=12)
-        frame.pack(fill=tk.BOTH, expand=True)
         frame.columnconfigure(1, weight=1)
 
         label, actie = self.tegels[i]
         soort, waarde = soort_van(actie)
 
-        ttk.Label(frame, text="Label:").grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(frame, text="Naam").grid(row=0, column=0, sticky=tk.W, padx=(0, 12))
         label_var = tk.StringVar(value=label)
         ttk.Entry(frame, textvariable=label_var, width=34).grid(row=0, column=1, sticky=tk.EW,
                                                                 pady=4)
 
-        ttk.Label(frame, text="Wat doet de tegel:").grid(row=1, column=0, sticky=tk.W)
+        ttk.Label(frame, text="Actie").grid(row=1, column=0, sticky=tk.W, padx=(0, 12))
         soort_namen = [naam for _, naam in SOORTEN]
         soort_var = tk.StringVar(value=dict(SOORTEN)[soort])
         ttk.Combobox(frame, textvariable=soort_var, values=soort_namen, state="readonly",
@@ -1572,8 +1731,8 @@ class App(tk.Tk):
             return next(code for code, naam in SOORTEN if naam == soort_var.get())
 
         def uitleg(tekst, rij):
-            ttk.Label(detail, text=tekst, foreground="#666", justify=tk.LEFT,
-                      wraplength=380).grid(row=rij, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
+            ttk.Label(detail, text=tekst, style="Klein.TLabel", foreground=self.KLEUR_ZACHT, justify=tk.LEFT,
+                      wraplength=420).grid(row=rij, column=0, columnspan=2, sticky=tk.W, pady=(6, 0))
 
         def bouw_detail(*_):
             for kind in detail.winfo_children():
@@ -1582,32 +1741,23 @@ class App(tk.Tk):
             if s == "toetsen":
                 ttk.Entry(detail, textvariable=toets_var).grid(row=0, column=0, columnspan=2,
                                                                sticky=tk.EW)
-                uitleg("Bijv. ctrl+c, alt+tab, ctrl+shift+esc, f5. Toetsen: ctrl, shift, alt, "
-                       "win/cmd, enter, esc, tab, space, delete, home, end, pageup, pagedown, "
-                       "up/down/left/right, F1..F12, letters, cijfers en leestekens.\n"
-                       "'mod' is Ctrl op Windows/Linux en Cmd op een Mac (mod+c = kopiëren "
-                       "op elke computer).", 1)
+                uitleg("Bijvoorbeeld ctrl+c, alt+tab of f5. 'mod' is Ctrl op Windows en "
+                       "Linux en Cmd op een Mac, dus mod+c kopieert overal.", 1)
             elif s == "media":
                 ttk.Combobox(detail, textvariable=media_var, values=[n for _, n, _ in MEDIA],
                              state="readonly").grid(row=0, column=0, columnspan=2, sticky=tk.EW)
-                uitleg("Werkt op elke computer, ook zonder deze app. Volume blijft "
-                       "veranderen zolang je de tegel ingedrukt houdt. Bij 'Geluid aan/uit' "
-                       "krijgt de tegel een rode streep als het geluid uit staat (als deze "
-                       "app draait). Spoelen werkt niet in elke muziekspeler.", 1)
+                uitleg("Werkt ook zonder deze app. Het volume blijft veranderen zolang je "
+                       "de tegel vasthoudt.", 1)
             elif s == "mic":
-                uitleg("Zet de microfoon van deze computer uit of weer aan. Staat hij uit, "
-                       "dan krijgt de tegel een rode streep, ook als je hem op een andere "
-                       "manier dempt. Werkt alleen als deze app draait op de computer waar "
-                       "de streamdeck aan hangt (anders krijgt de tegel een rode rand).", 0)
+                uitleg("Dempt de microfoon van deze computer. Een rode streep laat zien "
+                       "dat hij uit staat.", 0)
             elif s == "open":
                 ttk.Entry(detail, textvariable=open_var).grid(row=0, column=0, sticky=tk.EW)
                 ttk.Button(detail, text="Bladeren…",
                            command=lambda: self._kies_programma(open_var, venster)).grid(
                     row=0, column=1, padx=(4, 0))
-                uitleg("Naam of pad van een programma, een map, of een website. "
-                       "Bijv. firefox, spotify, https://youtube.com.\n"
-                       "macOS: de app-naam (bijv. Spotify). Windows: naam of volledig pad "
-                       "naar de .exe. Werkt alleen als deze app draait.", 1)
+                uitleg("Een programma, map of website, bijvoorbeeld spotify of "
+                       "https://youtube.com.", 1)
             proberen_knop.config(state=tk.NORMAL if s in ("mic", "open") else tk.DISABLED)
             met_pictogram = s in ("media", "mic", "open") and pictogrammen is not None
             pictogram_vink.config(state=tk.NORMAL if met_pictogram else tk.DISABLED)
@@ -1706,12 +1856,11 @@ class App(tk.Tk):
         pictogram_knop.pack(side=tk.LEFT, padx=(4, 0))
         pictogram_vink = ttk.Checkbutton(
             frame, variable=pictogram_var,
-            text="Bij opslaan een passend pictogram op de tegel zetten")
+            text="Passend pictogram op de tegel zetten")
         pictogram_vink.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(0, 8))
         if self.beelden_aan[i]:
-            ttk.Label(frame, text="Deze tegel heeft een plaatje; de streamdeck toont dan het "
-                                  "plaatje in plaats van het label.",
-                      foreground="#a05a00", wraplength=380).grid(row=4, column=0, columnspan=2,
+            ttk.Label(frame, text="De tegel toont het plaatje in plaats van de naam.",
+                      style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=420).grid(row=4, column=0, columnspan=2,
                                                                  sticky=tk.W, pady=(0, 8))
 
         knoppen = ttk.Frame(frame)
@@ -1719,7 +1868,8 @@ class App(tk.Tk):
         proberen_knop = ttk.Button(knoppen, text="Proberen", command=proberen)
         proberen_knop.pack(side=tk.LEFT)
         ttk.Button(knoppen, text="Annuleren", command=venster.destroy).pack(side=tk.RIGHT)
-        ttk.Button(knoppen, text="Opslaan", command=opslaan).pack(side=tk.RIGHT, padx=4)
+        ttk.Button(knoppen, text="Opslaan", command=opslaan,
+                   style=self._stijl("Accent.TButton", "TButton")).pack(side=tk.RIGHT, padx=(0, 8))
 
         soort_var.trace_add("write", bouw_detail)
         bouw_detail()
@@ -1767,6 +1917,8 @@ class App(tk.Tk):
                 self._fout("Upload mislukt", fout)
                 return
             self.beelden_aan[i] = True
+            if data is not None and i < len(self.beeld_data):
+                self.beeld_data[i] = bytes(data)
             self._bewaar_lokaal(lambda o: o.zet_beeld(i, data))
             self.teken_tegels()
             self._status(f"Tegel {i + 1}: {wat} staat op de streamdeck.")
@@ -1811,13 +1963,8 @@ class App(tk.Tk):
             messagebox.showerror("Emoji", GEEN_PILLOW, parent=ouder or self)
             return
         tb = self.geometrie[2]
-        d = tk.Toplevel(ouder or self)
-        d.title(f"Emoji voor tegel {i + 1}")
-        d.transient(ouder or self)
-        d.resizable(False, False)
+        d, frame = self._nieuw_venster(f"Emoji voor tegel {i + 1}", ouder)
         d._plaatjes = []                     # Tk vergeet plaatjes zonder referentie
-        frame = ttk.Frame(d, padding=10)
-        frame.pack(fill=tk.BOTH, expand=True)
 
         def gebruik(emoji):
             emoji = normaliseer_emoji(emoji)
@@ -1840,8 +1987,9 @@ class App(tk.Tk):
         ttk.Label(frame, text="Kies een emoji:").grid(row=0, column=0, columnspan=10, sticky=tk.W)
         try:
             for k, emoji in enumerate(SNELLE_EMOJI):
-                knop = tk.Button(frame, image=foto(emoji, 40), bg="black", activebackground="#333",
-                                 relief=tk.FLAT, borderwidth=0, cursor="hand2",
+                knop = tk.Button(frame, image=foto(emoji, 40), bg="#000000",
+                                 activebackground="#2b2f36", relief=tk.FLAT, borderwidth=0,
+                                 highlightthickness=0, cursor="hand2",
                                  command=lambda e=emoji: gebruik(e))
                 knop.grid(row=1 + k // 10, column=k % 10, padx=2, pady=2)
         except BeeldFout as e:
@@ -1894,6 +2042,8 @@ class App(tk.Tk):
             self._fout("Plaatje wissen", e, venster)
             return
         self.beelden_aan[i] = False
+        if i < len(self.beeld_data):
+            self.beeld_data[i] = None
         self._bewaar_lokaal(lambda o: o.wis_beeld(i))
         self.teken_tegels()
         self._status(f"Tegel {i + 1}: plaatje gewist.")
@@ -1918,6 +2068,19 @@ def main():
         _zelftests()
         return
     verborgen = "--verborgen" in args or "--hidden" in args
+
+    if "--stop" in args or "--deinstalleer" in args:
+        # Voor installatieprogramma's: een draaiende app netjes laten afsluiten
+        # (laat de streamdeck los), en bij verwijderen ook menu-item en
+        # starten-bij-inloggen weghalen. Tegels en instellingen blijven bewaard.
+        if systeem.EenInstantie.vraag_stoppen():
+            for _ in range(40):
+                time.sleep(0.25)
+                if not systeem.EenInstantie._is_streamdeck_app():
+                    break
+        if "--deinstalleer" in args:
+            systeem.deinstalleer()
+        return
 
     systeem.stel_logboek_in()
     if "--installeer" in args:
