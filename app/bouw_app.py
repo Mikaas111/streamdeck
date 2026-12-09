@@ -34,6 +34,8 @@ OS = os_naam()
 
 
 def bouwmap():
+    if os.environ.get("STREAMDECK_BOUWMAP"):         # bijv. in GitHub Actions
+        return os.path.abspath(os.environ["STREAMDECK_BOUWMAP"])
     if OS == "win":
         basis = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     elif OS == "mac":
@@ -81,6 +83,9 @@ def bouw():
     cmd = [venv_python(), "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed",
            "--onedir", "--name", "StreamDeck",
            "--add-data", f"{pictogrammen}{os.pathsep}pictogram",
+           # esptool (firmware flashen vanuit 'Updates…') heeft zijn
+           # stub-bestanden nodig; certifi voor HTTPS naar GitHub.
+           "--collect-data", "esptool", "--collect-data", "certifi",
            "--distpath", dist, "--workpath", os.path.join(BOUW, "werk"),
            "--specpath", BOUW]
     if OS == "win":

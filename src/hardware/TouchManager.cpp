@@ -9,6 +9,7 @@ void TouchManager::kalibreerScherm() {
   int x, y;
 
   _lcd->fillScreen(TFT_WHITE);
+  digitalWrite(PIN_LCD_BL, HIGH);   // backlight aan: anders zie je de hoekjes niet
   _lcd->setTextColor(TFT_BLACK, TFT_WHITE);
   _lcd->setTextSize(2);
   _lcd->setTextDatum(textdatum_t::middle_center);

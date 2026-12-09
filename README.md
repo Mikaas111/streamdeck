@@ -87,7 +87,19 @@ Het "nu speelt"-vak in de strook heeft altijd een rand: het is een knop. Tik ero
 
 ## Per computer eigen tegels
 
-Elke computer met de app krijgt zijn eigen set van 8 tegels: labels, acties en plaatjes. Alles staat op de streamdeck zelf.
+Elke computer met de app krijgt zijn eigen set van 8 tegels: labels, acties en plaatjes.
+
+### Elk deck werkt meteen
+
+Elke computer bewaart zijn eigen tegels ook lokaal, in de map `tegels` naast het logboek. Die lokale kopie telt. Sluit je een streamdeck aan, ook een andere of een nieuwe, dan vergelijkt de app het deck met de kopie en zet hij alleen wat anders is erop. Als alles al klopt, kost dat maar een fractie van een seconde. Bij een nieuw deck duurt het een paar seconden.
+
+- **Eerste keer:** heeft een computer nog geen lokale kopie, dan neemt de app de tegels over van het eerste deck waar ze al op staan. Hij leest dan ook de plaatjes terug; daarvoor is firmware 9 nodig.
+- **Leeg deck:** een leeg deck wordt nooit overgenomen. Anders zou de app daarna een ander deck leegmaken.
+- **Wijzigen:** wat je in de app aan je eigen tegels verandert, komt op het deck en in de lokale kopie.
+- **Andere computer bewerken:** pas je via "Tegels van" de tegels van een andere computer aan, dan verandert alleen het deck. Heeft die computer zelf de app, dan zet die bij het verbinden zijn eigen kopie terug. Pas ze dus liever op die computer zelf aan.
+- **Standaard:** die set staat alleen op het deck zelf en hoort bij geen enkele computer.
+
+### Profielen op het deck
 
 - **Standaard**: de set voor computers zonder app. De streamdeck toont hem ook direct na het omschakelen van de KVM, tot de app op de nieuwe computer zich meldt (meestal 1 à 2 seconden).
 - **Nieuwe computer**: de eerste keer dat de app zich meldt, krijgt die computer een kopie van Standaard. Daarna pas je hem los van de rest aan.
@@ -155,6 +167,33 @@ sudo usermod -aG dialout $USER     # daarna opnieuw inloggen
 - Microfoon dempen gaat via PipeWire (`wpctl`), PulseAudio (`pactl`) of ALSA.
 - `open:spotify` vindt ook Flatpak- en Snap-apps via het menu.
 
+## Updates
+
+Klik in de app op **Updates…**. De app kijkt in de nieuwste release op GitHub en werkt bij wat je aanvinkt:
+
+- **App:** de nieuwe versie wordt naast de huidige uitgepakt. Daarna sluit de app af, wisselt hij de mappen om en start hij de nieuwe versie. Dat werkt alleen voor de geïnstalleerde app. Draai je hem vanuit de broncode, gebruik dan `git pull`.
+- **Firmware:** de streamdeck die nu verbonden is, gaat naar zijn flashmodus. De app zet de nieuwe firmware erop en de streamdeck start opnieuw op. Dat duurt ongeveer 25 seconden; haal hem in die tijd niet los. Tegels, plaatjes en kalibratie blijven staan. Met "opnieuw flashen" kun je ook dezelfde versie er nog een keer op zetten, bijvoorbeeld bij een tweede deck.
+
+**Privé-repo:** zolang de repo privé is, heeft de app een GitHub-token nodig dat de repo mag lezen. Klik in het Updates-venster op **Token maken…**:
+
+1. Kies bij "Repository access" **Only select repositories** en dan deze repo.
+2. Zet bij "Permissions" **Contents** op **Read-only**.
+3. Plak het token in de app.
+
+Het token staat daarna alleen lokaal in `instellingen.json` en kan niets veranderen. Wordt de repo openbaar, dan is geen token nodig.
+
+**Nieuwe versie uitbrengen:**
+
+1. Verhoog `APP_VERSIE` in `app/versie.py`. Veranderde de firmware, verhoog dan ook `FIRMWARE_VERSIE` en het nummer achter `OK STREAMDECK` in `src/main.cpp`.
+2. Commit en push.
+3. Maak een tag en push die:
+   ```
+   git tag v<APP_VERSIE>
+   git push --tags
+   ```
+
+GitHub Actions bouwt dan de app voor Linux, Windows en macOS (Apple-chip en Intel) plus de firmware, en zet alles in een release. Zie `.github/workflows/release.yml`.
+
 ## Verbruik
 
 De app wacht vrijwel altijd en wordt alleen wakker als er iets gebeurt. Gemeten op Linux:
@@ -172,6 +211,7 @@ Geheugen is ongeveer 40 MB.
 
 ## KVM-switch
 
+- Het scherm blijft donker tot de app op die computer alles heeft geladen: het eigen profiel, de strook, de rode strepen en wat er speelt. Dat duurt meestal 1 à 2 seconden. Zo zie je het scherm nooit half opbouwen. Zonder app, of met een oude app, gaat het na 3 seconden vanzelf aan met Standaard. Tik je op het donkere scherm, dan gaat het meteen aan.
 - Steek de streamdeck in een KVM-poort die USB **gewoon doorgeeft**. Die heet vaak "USB 2.0" of "hub". Een poort voor "geëmuleerd" toetsenbord of muis geeft alleen een simpel toetsenbord door; dan werken de app-acties en soms ook de mediatoetsen niet.
 - Na het omschakelen meldt de streamdeck zich op de nieuwe computer aan en toont hij eerst Standaard. Zodra de app daar verbonden is, meestal binnen 1 à 2 seconden, wisselt hij naar de tegels van die computer en werken ook `mic` en `open:`.
 - `mod` wordt Cmd zodra de app op een Mac zich heeft gemeld. Zonder app, of op Windows/Linux, is `mod` Ctrl.
@@ -185,6 +225,11 @@ Geheugen is ongeveer 40 MB.
 ## Firmware
 
 Het raster stel je in met `TILE_KOLOMMEN` en `TILE_RIJEN` in `src/config.h` (nu 4×2). De tegels zijn altijd vierkant en zo groot als op het scherm past. De app neemt het raster vanzelf over. Na een wijziging schaalt de streamdeck bij de eerste start alle bestaande vierkante plaatjes om naar de nieuwe maat; opnieuw uploaden hoeft niet.
+
+Huidige firmwareversie: 10.
+
+- **Sinds 9:** de firmware kan plaatjes teruglezen (`IMGR`) en geeft controlesommen van alle plaatjes (`IMGH`). Zo ziet de app snel of een deck klopt met zijn lokale kopie. Met firmware 8 werkt de app ook, maar overnemen van zo'n deck kan dan niet.
+- **Sinds 10:** de app bepaalt wanneer de backlight aangaat (`LICHT:0` / `LICHT:1`).
 
 PlatformIO, board `esp32-s3-devkitc-1`. Flash via de UART-poort (de CH343-poort op het devboard):
 ```

@@ -8,3 +8,6 @@ winrt-runtime; sys_platform == "win32"
 winrt-Windows.Foundation; sys_platform == "win32"
 winrt-Windows.Media.Control; sys_platform == "win32"
 winrt-Windows.Storage.Streams; sys_platform == "win32"
+# Updates: firmware flashen vanuit de app, en HTTPS-certificaten (macOS-pakketten).
+esptool>=4.7,<5
+certifi

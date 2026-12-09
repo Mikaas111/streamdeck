@@ -9,10 +9,24 @@
 #include <LittleFS.h>
 #include "tusb.h"         // tud_mounted(): hangt er een pc aan de USB?
 
+#include <driver/gpio.h>
+#include <esp_rom_gpio.h>
+
 #include "pins.h"
 #include "config.h"
 #include "hardware/DisplayConfig.h"
 #include "hardware/TouchManager.h"
+
+// Backlight zo vroeg mogelijk uit: deze constructor draait tijdens het
+// opstarten van de firmware, nog vóór de Arduino-kern en setup(). Zonder dit
+// zweeft de BL-pin tot setup() en licht het (nog lege, witte) scherm even op.
+// setup() zet hem pas aan als de tegels er staan.
+__attribute__((constructor)) static void backlightUitBijOpstarten() {
+  const gpio_num_t bl = (gpio_num_t)PIN_LCD_BL;
+  esp_rom_gpio_pad_select_gpio(bl);
+  gpio_set_level(bl, 0);                  // eerst laag, dan pas uitgang: geen piekje
+  gpio_set_direction(bl, GPIO_MODE_OUTPUT);
+}
 
 // ---------------------------------------------------------------------------
 // Globals vóór setup(): hun constructors registreren de USB-interfaces bij
@@ -75,6 +89,25 @@ struct ProfielInfo { char id[17]; char naam[24]; };
 ProfielInfo profielen[MAX_PROFIELEN];   // [0] = Standaard, heeft geen ID
 int actiefProfiel = 0;                   // getoond én bewerkt
 volatile bool naarStandaard = false;     // gezet door de USB-eventtaak, afgehandeld in loop()
+
+// ---- Backlight ----
+// Het scherm gaat pas aan als alles geladen is, zodat je het nooit ziet
+// opbouwen. De app stuurt LICHT:0 ("ik ben aan het laden") en LICHT:1
+// ("alles staat erop"). Zonder app, of met een oude app, gaat het licht na
+// LICHT_VANGNET_MS vanzelf aan (met Standaard). Een tik op het donkere scherm
+// zet het licht ook aan.
+static const uint32_t LICHT_VANGNET_MS = 3000;   // na opstarten of een USB-wissel
+static const uint32_t LICHT_APP_MAX_MS = 8000;   // app zei LICHT:0, daarna zo lang stil
+bool     lichtAan = false;
+bool     lichtDoorApp = false;   // de app zette het licht aan sinds opstarten/USB-wissel
+bool     wachtOpApp = false;     // na LICHT:0: de app meldt zelf wanneer alles staat
+uint32_t lichtUiterlijk = 0;     // dan gaat het licht hoe dan ook aan
+
+void zetLicht(bool aan) {
+  lichtAan = aan;
+  digitalWrite(PIN_LCD_BL, aan ? HIGH : LOW);
+  if (aan) wachtOpApp = false;
+}
 
 // Profiel 0 gebruikt de opslagplekken van vóór de profielen, zodat bestaande
 // tegels en plaatjes gewoon het Standaard-profiel worden.
@@ -498,6 +531,53 @@ bool beeldBestaat(int i) {
   bool ok = f.size() == (size_t)tegelGrootte() * tegelGrootte() * 3;
   f.close();
   return ok;
+}
+
+// Plaatje van tegel i (actief profiel) in beeldBuf zetten; false = geen geldig plaatje.
+// Alleen buiten een upload gebruiken: die gebruikt beeldBuf zelf.
+static bool leesBeeld(int i) {
+  if (!beeldenMogelijk || !beeldBestaat(i)) return false;
+  char pad[24];
+  beeldPad(actiefProfiel, i, pad, sizeof(pad));
+  File f = LittleFS.open(pad, "r");
+  if (!f) return false;
+  size_t n = f.read(beeldBuf, beeldBufGrootte);
+  f.close();
+  return n == beeldBufGrootte;
+}
+
+// CRC-32 zoals zlib (polynoom 0xEDB88320), zodat de app hetzelfde kan uitrekenen.
+static uint32_t crc32(const uint8_t* data, size_t n) {
+  static uint32_t tabel[256];
+  static bool klaar = false;
+  if (!klaar) {
+    for (uint32_t i = 0; i < 256; i++) {
+      uint32_t c = i;
+      for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+      tabel[i] = c;
+    }
+    klaar = true;
+  }
+  uint32_t crc = 0xFFFFFFFFu;
+  for (size_t i = 0; i < n; i++) crc = tabel[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+  return crc ^ 0xFFFFFFFFu;
+}
+
+// Base64 van n bytes naar uit (afgesloten met 0; uit moet 4*ceil(n/3)+1 groot zijn).
+static void base64(const uint8_t* in, size_t n, char* uit) {
+  static const char tekens[] =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  size_t o = 0;
+  for (size_t i = 0; i < n; i += 3) {
+    uint32_t v = (uint32_t)in[i] << 16;
+    if (i + 1 < n) v |= (uint32_t)in[i + 1] << 8;
+    if (i + 2 < n) v |= in[i + 2];
+    uit[o++] = tekens[(v >> 18) & 63];
+    uit[o++] = tekens[(v >> 12) & 63];
+    uit[o++] = i + 1 < n ? tekens[(v >> 6) & 63] : '=';
+    uit[o++] = i + 2 < n ? tekens[v & 63] : '=';
+  }
+  uit[o] = 0;
 }
 
 bool blietAfbeelding(int i, int x0, int y0, int tw, int th) {
@@ -1470,6 +1550,10 @@ void wisselProfiel(int p) {
 void verwerkUsbWissel() {
   if (!naarStandaard) return;
   naarStandaard = false;
+  zetLicht(false);                 // nieuwe computer: donker tot zijn app klaar is
+  lichtDoorApp = false;
+  wachtOpApp = false;
+  lichtUiterlijk = millis() + LICHT_VANGNET_MS;
   if (actiefProfiel != 0) wisselProfiel(0);
 }
 
@@ -1629,7 +1713,7 @@ void pasBeeldenAan() {
         lcd.setTextColor(TFT_WHITE, ACHTERGROND_KLEUR);
         lcd.setTextDatum(textdatum_t::middle_center);
         lcd.drawString("Plaatjes aanpassen aan de nieuwe tegelmaat...", lcd.width() / 2, lcd.height() / 2);
-        digitalWrite(PIN_LCD_BL, HIGH);
+        zetLicht(true);
         meldingGetoond = true;
       }
       size_t nodig = (size_t)bron * bron * 3;
@@ -1695,9 +1779,26 @@ void verwerkRegel(char* regel) {
   int len = strlen(regel);
   while (len > 0 && (regel[len-1] == '\r' || regel[len-1] == '\n')) regel[--len] = 0;
   if (len == 0) return;
+  if (wachtOpApp) lichtUiterlijk = millis() + LICHT_APP_MAX_MS;   // app is nog bezig
 
+  if (!strncmp(regel, "LICHT:", 6)) {
+    verwerkUsbWissel();            // een openstaande USB-wissel eerst
+    if (regel[6] == '0') {
+      // App gaat laden. Had hij het licht al aangezet (bijv. de app herstart
+      // op dezelfde computer), dan niet laten knipperen.
+      if (!lichtDoorApp) zetLicht(false);
+      wachtOpApp = !lichtAan;
+      lichtUiterlijk = millis() + LICHT_APP_MAX_MS;
+      cdc.println("OK LICHT:0");
+    } else {
+      lichtDoorApp = true;
+      zetLicht(true);
+      cdc.println("OK LICHT:1");
+    }
+    return;
+  }
   if (!strcmp(regel, "HELLO")) {
-    cdc.println("OK STREAMDECK 8");
+    cdc.println("OK STREAMDECK 10");
     return;
   }
   if (!strncmp(regel, "AGENT:", 6)) {
@@ -2043,6 +2144,7 @@ void verwerkRegel(char* regel) {
     delay(200);
     touch.kalibreerDwang();
     tekenAlleTegels();
+    zetLicht(true);
     return;
   }
   if (!strcmp(regel, "GEO")) {
@@ -2114,6 +2216,50 @@ void verwerkRegel(char* regel) {
     cdc.println(ant);
     return;
   }
+  if (!strcmp(regel, "IMGH")) {
+    // IMGH -> IMGH:<crc0>:<crc1>:... (CRC-32 zoals zlib, hex; '-' = geen plaatje).
+    // Zo ziet de app in één vraag welke plaatjes al kloppen met zijn eigen kopie.
+    String ant = "IMGH";
+    for (int i = 0; i < AANTAL_TILES; i++) {
+      char stuk[12];
+      if (leesBeeld(i)) {
+        snprintf(stuk, sizeof(stuk), ":%08lx", (unsigned long)crc32(beeldBuf, beeldBufGrootte));
+      } else {
+        snprintf(stuk, sizeof(stuk), ":-");
+      }
+      ant += stuk;
+    }
+    cdc.println(ant);
+    return;
+  }
+  if (!strncmp(regel, "IMGR:", 5)) {
+    // IMGR:<i> -> IMGR:<i>:<bytes>, dan D:<base64>-regels, dan OK IMGR:<i>.
+    // Plaatje teruglezen, zodat de app er een eigen kopie van kan bewaren.
+    int idx = -1;
+    if (sscanf(regel + 5, "%d", &idx) != 1 || idx < 0 || idx >= AANTAL_TILES) {
+      cdc.println("ERR:BEELD");
+      return;
+    }
+    char kop[24];
+    if (!leesBeeld(idx)) {
+      snprintf(kop, sizeof(kop), "IMGR:%d:0", idx);
+      cdc.println(kop);
+      return;
+    }
+    snprintf(kop, sizeof(kop), "IMGR:%d:%u", idx, (unsigned)beeldBufGrootte);
+    cdc.println(kop);
+    static const size_t STUK = 384;              // -> 512 tekens base64 per regel
+    char lijn[2 + STUK / 3 * 4 + 1];
+    for (size_t pos = 0; pos < beeldBufGrootte; pos += STUK) {
+      size_t n = beeldBufGrootte - pos < STUK ? beeldBufGrootte - pos : STUK;
+      lijn[0] = 'D'; lijn[1] = ':';
+      base64(beeldBuf + pos, n, lijn + 2);
+      cdc.println(lijn);
+    }
+    snprintf(kop, sizeof(kop), "OK IMGR:%d", idx);
+    cdc.println(kop);
+    return;
+  }
 
   cdc.println("ERR:ONBEKEND");
 }
@@ -2161,10 +2307,12 @@ void setup() {
   laadProfielTabel();
   laadTiles();             // na opstarten altijd Standaard, tot de app zich meldt
   tekenAlleTegels();
-  digitalWrite(PIN_LCD_BL, HIGH);          // backlight aan zodra er beeld staat
+  // Licht nog niet aan: dat doet de app als alles geladen is, of het vangnet.
+  lichtUiterlijk = millis() + LICHT_VANGNET_MS;
 
   if (touch.laadOfKalibreer()) {           // kalibratie overschreef het tile-scherm
     tekenAlleTegels();
+    zetLicht(true);                        // het kalibratiescherm zette het licht al aan
   }
 
   logBoodschap("Streamdeck klaar");
@@ -2178,6 +2326,10 @@ void loop() {
   // Touch verwerken
   int x, y;
   TouchEvent ev = touch.checkTouch(x, y);
+  if (!lichtAan && ev == DRUK) {
+    zetLicht(true);                        // eerst laten zien wat je aanraakt
+    ev = GEEN;
+  }
   if (modus == MODUS_SPOTIFY) {
     spotifyTouch(ev, x, y);
     // Na de terugknop staan de tegels er weer: dan geen tijdlijn meer tekenen.
@@ -2225,6 +2377,9 @@ void loop() {
 
   // Vangnet naast de USB-events: poort dicht of USB weg.
   if (appVerbonden && !cdc) appVerbonden = false;
+  // Backlight: de app die aan het laden was is weg, of niemand zet het licht aan.
+  if (!lichtAan && wachtOpApp && !cdc) zetLicht(true);
+  if (!lichtAan && (int32_t)(millis() - lichtUiterlijk) >= 0) zetLicht(true);
   // Spotify-modus en strook horen bij de app op deze computer: weg als die er
   // niet (meer) is.
   if (modus == MODUS_SPOTIFY && !appVerbonden) spotifyUit(false);

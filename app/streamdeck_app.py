@@ -50,6 +50,9 @@ except ImportError:
     pictogrammen = None
 import niveau  # noqa: E402
 import nuspeelt  # noqa: E402
+import tegelopslag  # noqa: E402
+import versie  # noqa: E402
+import bijwerken  # noqa: E402
 
 SCRIPT = os.path.abspath(__file__)
 log = logging.getLogger("streamdeck.app")
@@ -145,7 +148,9 @@ class AutoVerbinder:
     Draait in een eigen thread; terugroepfuncties komen ook uit die thread."""
 
     def __init__(self, bij_actie, bij_verbonden, bij_verbroken, bij_status,
-                 computer_id=None, computer_naam=None, bij_druk=None, bij_event=None):
+                 computer_id=None, computer_naam=None, bij_druk=None, bij_event=None,
+                 opslag=None):
+        self.opslag = opslag                 # lokale kopie van de tegels (of None)
         self.bij_druk = bij_druk
         self.bij_event = bij_event
         self.computer_id = computer_id
@@ -156,6 +161,7 @@ class AutoVerbinder:
         self.bij_status = bij_status
         self.link = None
         self._stop = threading.Event()
+        self._pauze = threading.Event()      # tijdens het flashen: poort niet aanraken
         self._wek = threading.Event()        # gezet door de leesdraad als de poort wegvalt
         self._laatste_status = None
         self._thread = threading.Thread(target=self._lus, daemon=True)
@@ -169,6 +175,19 @@ class AutoVerbinder:
         if self.link:
             self.link.sluit()
 
+    def pauzeer(self, wacht=15.0):
+        """Verbinding loslaten en niet opnieuw verbinden tot hervat()."""
+        self._pauze.set()
+        self._wek.set()
+        tot = time.monotonic() + wacht
+        while self.link is not None and time.monotonic() < tot:
+            time.sleep(0.05)
+        time.sleep(0.3)                      # het OS de poort laten vrijgeven
+
+    def hervat(self):
+        self._pauze.clear()
+        self._wek.set()
+
     def _status(self, tekst):
         if tekst != self._laatste_status:
             self._laatste_status = tekst
@@ -180,6 +199,8 @@ class AutoVerbinder:
             link = StreamDeckLink(poort, bij_actie=self.bij_actie, bij_druk=self.bij_druk,
                                   bij_weg=self._wek.set, bij_event=self.bij_event)
             link.begroet(pogingen=2, timeout=1.5)
+            if link.versie >= FIRMWARE_LICHT:
+                link.licht(False)            # donker tot alles geladen is
             # Eigen profiel van deze computer (nieuw = kopie van Standaard)
             link.profiel, link.profiel_status = link.meld_aan(
                 acties.os_naam(), self.computer_id, self.computer_naam)
@@ -209,6 +230,17 @@ class AutoVerbinder:
         vorige_afdruk = object()             # forceert de eerste volledige zoektocht
         volgende_scan = 0.0
         while not self._stop.is_set():
+            if self._pauze.is_set():
+                if self.link is not None:
+                    oud, self.link = self.link, None
+                    oud.sluit()
+                    self.bij_verbroken()
+                self._status("Streamdeck wordt bijgewerkt…")
+                self._wek.wait(0.5)
+                self._wek.clear()
+                vorige_afdruk = object()     # na het hervatten meteen zoeken
+                volgende_scan = 0.0
+                continue
             if self.link is None:
                 afdruk = poort_vingerafdruk()
                 nu = time.monotonic()
@@ -225,6 +257,8 @@ class AutoVerbinder:
                 self._wek.clear()
                 if self._stop.is_set():
                     break
+                if self._pauze.is_set():
+                    continue
                 if self.link.weg or not self._poort_bestaat(self.link.poort):
                     oud, self.link = self.link, None
                     oud.sluit()
@@ -247,6 +281,18 @@ class AutoVerbinder:
             link, fout = self._probeer(poort)
             if link:
                 break
+        if link and not self._stop.is_set() and self.opslag is not None:
+            # Eigen tegels op dit deck zetten (of, eerste keer, van dit deck
+            # overnemen) vóór de app als verbonden telt.
+            try:
+                link.sync_melding = tegelopslag.synchroniseer(link, self.opslag, self._status)
+            except Exception as e:
+                log.warning("tegels gelijktrekken mislukt: %s", e)
+                link.sync_melding = None
+            if link.weg:
+                link.sluit()
+                self._laatste_poging_mislukt = True
+                return False
         if link and not self._stop.is_set():
             self._wek.clear()
             self.link = link
@@ -259,6 +305,52 @@ class AutoVerbinder:
         self._laatste_poging_mislukt = True
         self._status(f"Streamdeck gevonden, maar verbinden lukt niet: {fout}")
         return False
+
+
+FIRMWARE_LICHT = 10      # vanaf deze firmware: LICHT-commando
+
+
+class LichtAan:
+    """Zet de backlight van de streamdeck aan zodra alles erop staat: het
+    profiel, de strook, de rode strepen en het eerste nummer. Zo zie je het
+    scherm nooit half opbouwen. Wacht nooit langer dan MAX_WACHT seconden."""
+
+    MAX_WACHT = 2.5
+
+    def __init__(self, link):
+        self.link = link
+        self._start = time.monotonic()
+        self._nodig = {"ui"}
+        self._gedaan = set()
+        self._slot = threading.Lock()
+        self._klaar = threading.Event()
+        threading.Thread(target=self._lus, daemon=True).start()
+
+    def nodig(self, *wat):
+        with self._slot:
+            self._nodig.update(wat)
+            self._kijk()
+
+    def gedaan(self, wat):
+        with self._slot:
+            self._gedaan.add(wat)
+            self._kijk()
+
+    def _kijk(self):
+        if self._nodig <= self._gedaan:
+            self._klaar.set()
+
+    def _lus(self):
+        if not self._klaar.wait(self.MAX_WACHT):
+            log.info("licht aan na %.1fs zonder %s", self.MAX_WACHT,
+                     ", ".join(sorted(self._nodig - self._gedaan)))
+        time.sleep(0.05)                     # laatste tekenwerk op de streamdeck afwachten
+        if not self.link.weg:
+            try:
+                self.link.licht(True)
+                log.info("scherm aan, %.2fs na verbinden", time.monotonic() - self._start)
+            except Exception as e:
+                log.debug("licht aanzetten mislukt: %s", e)
 
 
 class ActieUitvoerder:
@@ -354,6 +446,7 @@ class StatusBewaker:
                 self._luisteraar = acties.StatusLuisteraar(self.nu)
             if not self.app.upload_bezig:
                 self._lees_en_stuur(*werk)
+                self.app.licht_klaar("status")
             interval = self.VANGNET_INTERVAL if self._luisteraar.actief else self.POLL_INTERVAL
             self._nu.wait(interval)
             self._nu.clear()
@@ -400,7 +493,12 @@ class App(tk.Tk):
 
         self.computer_id, self.computer_naam = systeem.computer_identiteit()
         self.instellingen = systeem.laad_instellingen()
+        # Eigen tegels lokaal: elk deck dat aansluit krijgt deze set.
+        self.opslag = tegelopslag.TegelOpslag(systeem.opslagmap()) if self.computer_id else None
         self.verbinding = None
+        self._licht = None            # zet de backlight aan als alles geladen is
+        self._updatevenster = None
+        self.update_bezig = False
         self.eigen_profiel = 0        # profiel van deze computer op de streamdeck
         self.bewerkt_profiel = 0      # profiel dat nu getoond/bewerkt wordt
         self._profielen = []          # [(nummer, weergavenaam)]
@@ -434,6 +532,7 @@ class App(tk.Tk):
         self.bewaker = StatusBewaker(self)
         self.verbinder = AutoVerbinder(
             computer_id=self.computer_id, computer_naam=self.computer_naam,
+            opslag=self.opslag,
             bij_druk=self.bewaker.na_druk,
             bij_event=lambda regel: self.op_ui(lambda: self._deck_event(regel)),
             bij_actie=self.uitvoerder.voeg_toe,
@@ -531,6 +630,7 @@ class App(tk.Tk):
         balk = ttk.Frame(self, padding=(8, 6, 8, 0))
         balk.pack(side=tk.TOP, fill=tk.X)
         ttk.Button(balk, text="Kalibreren", command=self.kalibreer).pack(side=tk.LEFT)
+        ttk.Button(balk, text="Updates…", command=self.updates).pack(side=tk.LEFT, padx=(4, 0))
         self.autostart_var = tk.BooleanVar(value=self._autostart_nu())
         ttk.Button(balk, text="Afsluiten", command=self.afsluiten).pack(side=tk.RIGHT)
         balk = ttk.Frame(self, padding=(8, 4, 8, 0))        # tweede regel: de vinkjes
@@ -788,6 +888,8 @@ class App(tk.Tk):
             link.upload_hoes(beeld_naar_bgr(self._vierkant(beeld, self._hoesmaat)))
         except Exception as e:
             log.info("nummer versturen mislukt: %s", e)
+        finally:
+            self.licht_klaar("nummer")
 
     def _niveaubalk_instellen(self):
         """Kies welke microfoon en welke speakers de strook volgt (of niets)."""
@@ -905,13 +1007,26 @@ class App(tk.Tk):
                 log.warning("snelkoppeling maken mislukt: %s", e)
 
     # ---------------------------------------------------------- verbinding --
+    def licht_klaar(self, wat):
+        """Vanuit elke thread: dit deel staat op de streamdeck."""
+        licht = self._licht
+        if licht is not None:
+            licht.gedaan(wat)
+
     def _verbonden(self, link):
         self.verbinding = link
+        self._licht = LichtAan(link) if link.versie >= FIRMWARE_LICHT else None
         self.eigen_profiel = self.bewerkt_profiel = getattr(link, "profiel", 0)
         self._zet_verbindingsstatus(f"Verbonden ({link.poort})", True)
         self._pas_niveaubalk_toe()
         self._ververs_profielen()
         self.HERLAAD_DATA()
+        if self._licht is not None:
+            if self.bewaker._nodig() is not None:
+                self._licht.nodig("status")          # rode strepen eerst goed
+            if self._nuspeelt is not None:
+                self._licht.nodig("nummer")          # titel en hoes eerst erop
+            self._licht.gedaan("ui")
         status = getattr(link, "profiel_status", "")
         if status == "NIEUW":
             self._status(f"Deze computer ({self.computer_naam}) heeft nu een eigen set tegels, "
@@ -919,6 +1034,9 @@ class App(tk.Tk):
         elif status == "VOL":
             self._status("Er zijn al 5 computers met een eigen set tegels; deze computer gebruikt "
                          "Standaard. Verwijder een oude computer via 'Tegels van'.", fout=True)
+        melding = getattr(link, "sync_melding", None)
+        if melding:
+            self._status(melding)
         if link.versie < 2:
             self._status("De firmware op de streamdeck is oud: volume-, muziek-, microfoon- en "
                          "programmategels werken pas na het flashen van de nieuwe firmware.",
@@ -985,7 +1103,9 @@ class App(tk.Tk):
             naam = next((w for n, w in self._profielen if n == self.bewerkt_profiel), "")
             self.profiel_uitleg.config(
                 text=f"Je bewerkt nu: {naam}. De streamdeck toont die tegels zolang dit "
-                     "venster open is; daarna weer die van deze computer.")
+                     "venster open is; daarna weer die van deze computer. Let op: heeft die "
+                     "computer zelf de app, dan zet die bij het verbinden zijn eigen "
+                     "(lokaal bewaarde) tegels terug.")
         else:
             self.profiel_uitleg.config(text="")
 
@@ -1040,6 +1160,23 @@ class App(tk.Tk):
         self.HERLAAD_DATA()
         self._status(f"{naam} verwijderd.")
 
+    def _bewaar_lokaal(self, wijziging):
+        """Een wijziging aan de eigen tegels ook in de lokale kopie zetten
+        (niet bij Standaard of de tegels van een andere computer)."""
+        if (self.opslag is None or not self.verbinding or self.eigen_profiel == 0
+                or self.bewerkt_profiel != self.eigen_profiel):
+            return
+        try:
+            if self.opslag.bestaat:
+                wijziging(self.opslag)
+            else:
+                # Eerste wijziging: de hele set van dit deck bewaren (de
+                # wijziging staat er al op).
+                self.opslag.neem_over(self.verbinding, self.aantal)
+        except Exception as e:
+            log.warning("lokaal bewaren mislukt: %s", e)
+            self._status(f"Op de streamdeck gezet, maar lokaal bewaren mislukt: {e}", fout=True)
+
     def HERLAAD_DATA(self):
         if not self.verbinding or self.upload_bezig:
             return
@@ -1067,6 +1204,231 @@ class App(tk.Tk):
             return
         self._status(f"Tegel {tegel + 1}: {fout}", fout=True)
         systeem.toon_melding("StreamDeck", f"Tegel {tegel + 1}: {fout}")
+
+    # ------------------------------------------------------------- updates --
+    def updates(self):
+        """Venster om de app en de firmware van de streamdeck bij te werken
+        vanuit de releases op GitHub."""
+        if self._updatevenster is not None and self._updatevenster.winfo_exists():
+            self._updatevenster.lift()
+            return
+        d = tk.Toplevel(self)
+        self._updatevenster = d
+        d.title("Updates")
+        d.transient(self)
+        d.resizable(False, False)
+        f = ttk.Frame(d, padding=12)
+        f.pack(fill=tk.BOTH, expand=True)
+        f.columnconfigure(1, weight=1)
+
+        ttk.Label(f, text="App op deze computer:").grid(row=0, column=0, sticky=tk.W)
+        ttk.Label(f, text=f"versie {versie.APP_VERSIE}").grid(row=0, column=1, sticky=tk.W)
+        ttk.Label(f, text="Firmware streamdeck:").grid(row=1, column=0, sticky=tk.W)
+        fw_label = ttk.Label(f)
+        fw_label.grid(row=1, column=1, sticky=tk.W)
+        ttk.Label(f, text="Nieuwste versie:").grid(row=2, column=0, sticky=tk.W)
+        nieuw_label = ttk.Label(f, text="nog niet gezocht")
+        nieuw_label.grid(row=2, column=1, sticky=tk.W)
+
+        app_var = tk.BooleanVar(value=False)
+        fw_var = tk.BooleanVar(value=False)
+        app_vink = ttk.Checkbutton(f, text="App bijwerken", variable=app_var, state=tk.DISABLED)
+        app_vink.grid(row=3, column=0, columnspan=2, sticky=tk.W, pady=(8, 0))
+        fw_vink = ttk.Checkbutton(f, text="Firmware van de streamdeck bijwerken",
+                                  variable=fw_var, state=tk.DISABLED)
+        fw_vink.grid(row=4, column=0, columnspan=2, sticky=tk.W)
+
+        tf = ttk.LabelFrame(f, text="GitHub-token (alleen nodig zolang de repo privé is)",
+                            padding=8)
+        tf.grid(row=5, column=0, columnspan=2, sticky=tk.EW, pady=(10, 0))
+        tf.columnconfigure(0, weight=1)
+        token_var = tk.StringVar(value=self.instellingen.get("github_token", ""))
+        ttk.Entry(tf, textvariable=token_var, show="•", width=36).grid(row=0, column=0,
+                                                                         sticky=tk.EW)
+
+        def token_maken():
+            import webbrowser
+            webbrowser.open(bijwerken.TOKEN_PAGINA)
+        ttk.Button(tf, text="Token maken…", command=token_maken).grid(row=0, column=1,
+                                                                       padx=(4, 0))
+        ttk.Label(tf, foreground="#666", wraplength=400, justify=tk.LEFT,
+                  text=f"Kies op GitHub 'Only select repositories' → {versie.REPO} en bij "
+                       "Permissions 'Contents: Read-only'. Het token blijft alleen op deze "
+                       "computer en kan niets veranderen.").grid(row=1, column=0, columnspan=2,
+                                                                 sticky=tk.W, pady=(4, 0))
+
+        voortgang = ttk.Label(f, text="", wraplength=420, justify=tk.LEFT)
+        voortgang.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(10, 0))
+        knoppen = ttk.Frame(f)
+        knoppen.grid(row=7, column=0, columnspan=2, sticky=tk.EW, pady=(10, 0))
+        zoek_knop = ttk.Button(knoppen, text="Zoeken")
+        zoek_knop.pack(side=tk.LEFT)
+        ttk.Button(knoppen, text="Sluiten", command=d.destroy).pack(side=tk.RIGHT)
+        werk_knop = ttk.Button(knoppen, text="Bijwerken", state=tk.DISABLED)
+        werk_knop.pack(side=tk.RIGHT, padx=4)
+        gevonden = {}
+
+        def zet(label, tekst, fout=False):
+            if d.winfo_exists():
+                label.config(text=tekst, foreground="#b3261e" if fout else "")
+
+        def ververs_firmware():
+            link = self.verbinding
+            zet(fw_label, f"versie {link.versie}" if link else "niet verbonden")
+
+        def token():
+            t = token_var.get().strip()
+            if t != self.instellingen.get("github_token", ""):
+                self.instellingen["github_token"] = t
+                self._bewaar_instellingen()
+            return t or None
+
+        def toon(rel):
+            gevonden.clear()
+            gevonden.update(rel)
+            ververs_firmware()
+            zet(nieuw_label, f"{rel['tag']}: app {rel['app']}, firmware {rel['firmware']}")
+            link = self.verbinding
+            heeft_app = bijwerken.app_asset_naam() in rel["assets"]
+            if not bijwerken.kan_app_bijwerken():
+                app_vink.config(text="App bijwerken (alleen de geïnstalleerde app; zo, vanuit "
+                                     "de broncode: git pull)", state=tk.DISABLED)
+                app_var.set(False)
+            elif not heeft_app:
+                app_vink.config(text="App bijwerken (niet in deze release voor dit systeem)",
+                                state=tk.DISABLED)
+                app_var.set(False)
+            else:
+                nieuwer = rel["app"] > versie.APP_VERSIE
+                app_vink.config(text="App bijwerken" + ("" if nieuwer else " (opnieuw installeren)"),
+                                state=tk.NORMAL)
+                app_var.set(nieuwer)
+            if link is None or bijwerken.ASSET_FIRMWARE not in rel["assets"]:
+                fw_vink.config(text="Firmware bijwerken (sluit de streamdeck aan)",
+                               state=tk.DISABLED)
+                fw_var.set(False)
+            else:
+                nieuwer = rel["firmware"] > link.versie
+                fw_vink.config(text="Firmware van de streamdeck bijwerken"
+                                    + ("" if nieuwer else " (opnieuw flashen)"), state=tk.NORMAL)
+                fw_var.set(nieuwer)
+            werk_knop.config(state=tk.NORMAL)
+            if app_var.get() or fw_var.get():
+                zet(voortgang, "Er is een nieuwe versie. Klik op Bijwerken.")
+            else:
+                zet(voortgang, "Alles is bijgewerkt.")
+
+        def zoek():
+            zoek_knop.config(state=tk.DISABLED)
+            zet(voortgang, "Zoeken op GitHub…")
+            t = token()
+
+            def draai():
+                try:
+                    rel = bijwerken.zoek_release(t)
+                except Exception as e:
+                    log.info("updates zoeken: %s", e)
+                    self.op_ui(lambda e=e: (zet(voortgang, str(e), fout=True),
+                                            d.winfo_exists() and zoek_knop.config(state=tk.NORMAL)))
+                    return
+                self.op_ui(lambda: (toon(rel), d.winfo_exists() and zoek_knop.config(
+                    state=tk.NORMAL)))
+            threading.Thread(target=draai, daemon=True).start()
+
+        def bijwerk():
+            if not gevonden or not (app_var.get() or fw_var.get()):
+                return
+            if fw_var.get() and (self.verbinding is None or self.upload_bezig):
+                messagebox.showinfo("Bijwerken", "De streamdeck is niet verbonden, of er loopt "
+                                    "nog een upload.", parent=d)
+                return
+            for knop in (zoek_knop, werk_knop, app_vink, fw_vink):
+                knop.config(state=tk.DISABLED)
+            self.update_bezig = True
+            self._voer_update_uit(dict(gevonden), app_var.get(), fw_var.get(), token(),
+                                  lambda tekst, fout=False: zet(voortgang, tekst, fout),
+                                  ververs_firmware)
+
+        zoek_knop.config(command=zoek)
+        werk_knop.config(command=bijwerk)
+        ververs_firmware()
+        zoek()
+
+    def _voer_update_uit(self, rel, app, firmware, token, melden, na_firmware):
+        """In een eigen thread: firmware flashen en/of de app vervangen."""
+        def stap(tekst, fout=False):
+            self.op_ui(lambda: (melden(tekst, fout), self._status(tekst, fout=fout)))
+
+        def wacht_op_firmware(nummer, seconden):
+            tot = time.monotonic() + seconden
+            while time.monotonic() < tot:
+                link = self.verbinding
+                if link is not None and not link.weg and link.versie >= nummer:
+                    return True
+                time.sleep(0.3)
+            return False
+
+        def draai():
+            import tempfile
+            werkmap = tempfile.mkdtemp(prefix="streamdeck-update-")
+            try:
+                if firmware:
+                    pad = bijwerken.download(
+                        rel["assets"][bijwerken.ASSET_FIRMWARE], token,
+                        os.path.join(werkmap, "firmware.bin"),
+                        lambda pct: stap(f"Firmware downloaden… {pct}%"))
+                    link = self.verbinding
+                    if link is None:
+                        raise bijwerken.UpdateFout("De streamdeck is niet meer verbonden.")
+                    poort = link.poort
+                    stap("Firmware flashen: niet loskoppelen…")
+                    self.verbinder.pauzeer()
+                    try:
+                        bootpoort = bijwerken.flash_firmware(
+                            poort, pad, lambda pct: stap(f"Firmware flashen: niet loskoppelen… "
+                                                         f"{pct}%"))
+                    finally:
+                        self.verbinder.hervat()
+                    stap("Wachten tot de streamdeck opnieuw opstart…")
+                    if not wacht_op_firmware(rel["firmware"], 20):
+                        log.info("streamdeck niet terug na flashen; herstart via de bootloader")
+                        self.verbinder.pauzeer()
+                        try:
+                            bijwerken.herstart_via_bootloader(bootpoort)
+                        except bijwerken.UpdateFout as e:
+                            log.info("herstart: %s", e)
+                        finally:
+                            self.verbinder.hervat()
+                        if not wacht_op_firmware(rel["firmware"], 20):
+                            raise bijwerken.UpdateFout(
+                                "De firmware staat erop, maar de streamdeck meldt zich niet. "
+                                "Haal hem even los en steek hem weer in.")
+                    log.info("firmware bijgewerkt naar %s", rel["firmware"])
+                    self.op_ui(na_firmware)
+                    stap(f"Firmware {rel['firmware']} staat op de streamdeck.")
+                if app:
+                    naam = bijwerken.app_asset_naam()
+                    archief = bijwerken.download(
+                        rel["assets"][naam], token, os.path.join(werkmap, naam),
+                        lambda pct: stap(f"App downloaden… {pct}%"))
+                    stap("App uitpakken…")
+                    nieuw = bijwerken.pak_uit(archief)
+                    stap("App wordt opnieuw gestart…")
+                    log.info("app bijwerken naar %s", rel["app"])
+
+                    def omwisselen():
+                        bijwerken.start_omwisselen(nieuw)
+                        self.afsluiten()
+                    self.op_ui(omwisselen)
+            except Exception as e:
+                log.warning("bijwerken mislukt: %s", e)
+                stap(f"Bijwerken mislukt: {e}", fout=True)
+            finally:
+                import shutil
+                shutil.rmtree(werkmap, ignore_errors=True)
+                self.update_bezig = False
+
+        threading.Thread(target=draai, daemon=True).start()
 
     def kalibreer(self):
         if not self.verbinding:
@@ -1306,6 +1668,7 @@ class App(tk.Tk):
                 return
             # Pas ná "OK SET" van de firmware lokaal bijwerken.
             self.tegels[i] = (nieuw_label, nieuwe_actie)
+            self._bewaar_lokaal(lambda o: o.zet_tegel(i, nieuw_label, nieuwe_actie))
             self.teken_tegels()
             self._status(f"Tegel {i + 1} opgeslagen.")
             self.bewaker.reset()
@@ -1398,12 +1761,13 @@ class App(tk.Tk):
         self.upload_bezig = True
         self._status(f"Tegel {i + 1}: {wat} uploaden…")
 
-        def klaar(fout=None):
+        def klaar(fout=None, data=None):
             self.upload_bezig = False
             if fout is not None:
                 self._fout("Upload mislukt", fout)
                 return
             self.beelden_aan[i] = True
+            self._bewaar_lokaal(lambda o: o.zet_beeld(i, data))
             self.teken_tegels()
             self._status(f"Tegel {i + 1}: {wat} staat op de streamdeck.")
 
@@ -1416,7 +1780,7 @@ class App(tk.Tk):
             except Exception as e:
                 self.op_ui(lambda e=e: klaar(e))
                 return
-            self.op_ui(klaar)
+            self.op_ui(lambda: klaar(None, data))
 
         threading.Thread(target=draai, daemon=True).start()
 
@@ -1530,6 +1894,7 @@ class App(tk.Tk):
             self._fout("Plaatje wissen", e, venster)
             return
         self.beelden_aan[i] = False
+        self._bewaar_lokaal(lambda o: o.wis_beeld(i))
         self.teken_tegels()
         self._status(f"Tegel {i + 1}: plaatje gewist.")
         if venster is not None:
@@ -1537,7 +1902,8 @@ class App(tk.Tk):
 
 
 def _zelftests():
-    for module_naam in ("png_decode", "image_tools", "acties", "pictogrammen", "niveau", "nuspeelt"):
+    for module_naam in ("png_decode", "image_tools", "acties", "pictogrammen", "niveau", "nuspeelt",
+                        "tegelopslag", "bijwerken"):
         pad = os.path.join(HIER, module_naam + ".py")
         print(f"draai {module_naam}-zelftest…")
         if subprocess.run([sys.executable, pad]).returncode != 0:

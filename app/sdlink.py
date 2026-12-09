@@ -27,6 +27,10 @@ Protocol (kolongescheiden, \\n-gewapend; firmware println't CRLF):
   GEO                  -> OK GEO:<schermB>:<schermH>:<tegelB>:<tegelH>
   IMGQ:<i>             -> IMG:<i>:0 of IMG:<i>:1
   IMGD:<i>             -> OK IMGD:<i>
+  IMGH                 -> IMGH:<crc>:<crc>:... (firmware 9; '-' = geen plaatje)
+  IMGR:<i>             -> IMGR:<i>:<bytes>, D:<base64>-regels, OK IMGR:<i> (firmware 9)
+  LICHT:<0|1>          -> OK LICHT:<0|1> (firmware 10): 0 = app laadt, scherm donker
+                          houden; 1 = alles staat erop, backlight aan
   IMG:<i>:<bytes>      -> OK IMG, daarna per kadens een 'AK'-regel; einde
                           'OK IMG DONE:<i>'. Sturen van bytes: <=512 per
                           blok en wachten op de AK vóór het volgende blok.
@@ -36,6 +40,7 @@ byte als beelddata. Daarom loopt elk commando onder één slot (self._slot):
 er gaat nooit een commando over de draad terwijl een upload bezig is.
 """
 
+import base64
 import glob
 import os
 import queue
@@ -513,6 +518,36 @@ class StreamDeckLink:
     def beeld_bestaat(self, index, timeout=4.0):
         ant = self.stuur(f"IMGQ:{index}", f"IMG:{index}:", timeout)
         return ant.endswith(":1")
+
+    def licht(self, aan, timeout=3.0):
+        """Firmware 10+: backlight. False = 'ik laad nog' (scherm blijft donker),
+        True = alles staat erop."""
+        self.stuur(f"LICHT:{1 if aan else 0}", "OK LICHT", timeout)
+
+    def beeld_sommen(self, timeout=6.0):
+        """Firmware 9+: {index: crc32 of None} van de plaatjes in het actieve profiel."""
+        ant = self.stuur("IMGH", "IMGH:", timeout)
+        delen = ant.split(":")[1:]
+        return {i: (None if d == "-" else int(d, 16)) for i, d in enumerate(delen)}
+
+    def lees_beeld(self, index, timeout=8.0):
+        """Firmware 9+: ruwe BGR-pixels van tegel `index` terug, of None."""
+        with self._slot:
+            kop = self.stuur(f"IMGR:{index}", f"IMGR:{index}:", timeout)
+            grootte = int(kop.rsplit(":", 1)[1])
+            if grootte == 0:
+                return None
+            stukken = []
+            klaar = f"OK IMGR:{index}"
+            while True:
+                regel = self.wacht_op_regel(lambda r: r.startswith("D:") or r == klaar, timeout)
+                if regel == klaar:
+                    break
+                stukken.append(base64.b64decode(regel[2:]))
+            data = b"".join(stukken)
+            if len(data) != grootte:
+                raise RuntimeError(f"plaatje {index}: {len(data)} van {grootte} bytes ontvangen")
+            return data
 
     def verwijder_beeld(self, index, timeout=6.0):
         self.stuur(f"IMGD:{index}", f"OK IMGD:{index}", timeout)
