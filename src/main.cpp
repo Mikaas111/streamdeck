@@ -90,24 +90,20 @@ ProfielInfo profielen[MAX_PROFIELEN];   // [0] = Standaard, heeft geen ID
 int actiefProfiel = 0;                   // getoond én bewerkt
 volatile bool naarStandaard = false;     // gezet door de USB-eventtaak, afgehandeld in loop()
 
-// ---- Backlight ----
-// Het scherm gaat pas aan als alles geladen is, zodat je het nooit ziet
-// opbouwen. De app stuurt LICHT:0 ("ik ben aan het laden") en LICHT:1
-// ("alles staat erop"). Zonder app, of met een oude app, gaat het licht na
-// LICHT_VANGNET_MS vanzelf aan (met Standaard). Een tik op het donkere scherm
-// zet het licht ook aan.
-static const uint32_t LICHT_VANGNET_MS = 3000;   // na opstarten of een USB-wissel
-static const uint32_t LICHT_APP_MAX_MS = 8000;   // app zei LICHT:0, daarna zo lang stil
-bool     lichtAan = false;
-bool     lichtDoorApp = false;   // de app zette het licht aan sinds opstarten/USB-wissel
+// ---- Laadscherm ----
+// Tot alles geladen is (profiel, strook, rode strepen, wat er speelt) draait
+// er een laadanimatie, zodat je het scherm nooit ziet opbouwen. De app stuurt
+// LICHT:0 ("ik ben aan het laden") en LICHT:1 ("alles staat erop"). Zonder app,
+// of met een oude app, verschijnen de tegels na LAAD_VANGNET_MS vanzelf
+// (Standaard). Tikken tijdens het laden toont de tegels meteen.
+static const uint32_t LAAD_VANGNET_MS = 3000;   // na opstarten of een USB-wissel
+static const uint32_t LAAD_APP_MAX_MS = 8000;   // app zei LICHT:0, daarna zo lang stil
+bool     klaarDoorApp = false;   // de app meldde 'alles staat erop' sinds opstarten/USB-wissel
 bool     wachtOpApp = false;     // na LICHT:0: de app meldt zelf wanneer alles staat
-uint32_t lichtUiterlijk = 0;     // dan gaat het licht hoe dan ook aan
-
-void zetLicht(bool aan) {
-  lichtAan = aan;
-  digitalWrite(PIN_LCD_BL, aan ? HIGH : LOW);
-  if (aan) wachtOpApp = false;
-}
+uint32_t laadUiterlijk = 0;      // dan verschijnen de tegels hoe dan ook
+uint32_t laadSinds = 0;          // sinds wanneer de animatie draait
+int      opbouwStap = -1;        // >= 0: tegelscherm wordt onzichtbaar opgebouwd (bouwStap)
+uint32_t opbouwGemist = 0;       // tegels die tijdens het opbouwen nog veranderden (bits)
 
 // Profiel 0 gebruikt de opslagplekken van vóór de profielen, zodat bestaande
 // tegels en plaatjes gewoon het Standaard-profiel worden.
@@ -175,7 +171,7 @@ bool balkAan = false;
 // Normaal: tegels (+ strook). Spotify: muziekbediening op het hele scherm, na
 // een tik op het "nu speelt"-vak in de strook. In de normale modus doet niets
 // van de Spotify-modus iets (geen tekenwerk, geen timers).
-enum Modus : uint8_t { MODUS_NORMAAL = 0, MODUS_SPOTIFY };
+enum Modus : uint8_t { MODUS_NORMAAL = 0, MODUS_SPOTIFY, MODUS_LADEN };
 Modus modus = MODUS_NORMAAL;
 static const int BALK_MIN_RUIMTE = 40;    // minder ruimte onder het raster: geen balken
 int rasterHoogte() { return TILE_RIJEN * tegelGrootte() + (TILE_RIJEN - 1) * TEGEL_AFSTAND; }
@@ -580,6 +576,11 @@ static void base64(const uint8_t* in, size_t n, char* uit) {
   uit[o] = 0;
 }
 
+// Waar de teken-functies (tegels, strook, Spotify-modus) op tekenen: normaal
+// het scherm; soms eerst een sprite van het hele scherm (in PSRAM), die daarna
+// in één keer naar het scherm gaat. Zo zie je het scherm nooit opbouwen.
+lgfx::LovyanGFX* sd = &lcd;
+
 bool blietAfbeelding(int i, int x0, int y0, int tw, int th) {
   if (!beeldenMogelijk || beeldBuf == nullptr) return false;
   char pad[24];
@@ -597,14 +598,14 @@ bool blietAfbeelding(int i, int x0, int y0, int tw, int th) {
   f.close();
   if (gelezen != beeldBufGrootte) return false;
 
-  lcd.startWrite();
+  sd->startWrite();
   int rijenPerBlok = 16;
   for (int r0 = 0; r0 < th; r0 += rijenPerBlok) {
     int n = min(rijenPerBlok, th - r0);
     // Cast naar rgb888_t* zodat pushImageDMA de 3-byte pixels correct interpreteert
-    lcd.pushImageDMA(x0, y0 + r0, tw, n, reinterpret_cast<const lgfx::rgb888_t*>(beeldBuf + (size_t)r0 * tw * 3));
+    sd->pushImageDMA(x0, y0 + r0, tw, n, reinterpret_cast<const lgfx::rgb888_t*>(beeldBuf + (size_t)r0 * tw * 3));
   }
-  lcd.endWrite();
+  sd->endWrite();
   return true;
 }
 
@@ -615,7 +616,10 @@ bool blietAfbeelding(int i, int x0, int y0, int tw, int th) {
 void tekenTegel(int i) {
   // In de Spotify-modus zijn de tegels niet te zien (bijv. de streep op de
   // mute-tegel na dempen): niets tekenen, bij terugkeer komt alles opnieuw.
-  if (modus != MODUS_NORMAAL) return;
+  if (modus != MODUS_NORMAAL) {
+    if (modus == MODUS_LADEN && opbouwStap > 0) opbouwGemist |= 1u << i;   // straks bijwerken
+    return;
+  }
   int tw = tegelGrootte(), th = tw;
   int x0 = tegelX(i), y0 = tegelY(i);
 
@@ -624,37 +628,37 @@ void tekenTegel(int i) {
   if (blietAfbeelding(i, x0, y0, tw, th)) {
     // Afbeelding staat op de tegel; geen kleurvlak of tekst meer.
   } else {
-    lcd.fillRect(x0, y0, tw, th, bg);
+    sd->fillRect(x0, y0, tw, th, bg);
     char nr[8];
     const char* tekst = tiles[i].label;
     if (!tekst[0]) { snprintf(nr, sizeof(nr), "%d", i + 1); tekst = nr; }
 
-    lcd.setFont(&fonts::Font2);               // 16px bitmapfont
-    lcd.setTextColor(TFT_WHITE, bg);
-    lcd.setTextDatum(textdatum_t::middle_center);
+    sd->setFont(&fonts::Font2);               // 16px bitmapfont
+    sd->setTextColor(TFT_WHITE, bg);
+    sd->setTextDatum(textdatum_t::middle_center);
 
     // Label inkorten op de echte tekstbreedte tot hij (met "..") past.
     char tekstKort[28];
     snprintf(tekstKort, sizeof(tekstKort), "%s", tekst);
     int maxB = tw - 8;
-    if (lcd.textWidth(tekstKort) > maxB) {
+    if (sd->textWidth(tekstKort) > maxB) {
       int n = strlen(tekstKort);
       do {
         tekstKort[--n] = 0;
         char proef[28];
         snprintf(proef, sizeof(proef), "%s..", tekstKort);
-        if (lcd.textWidth(proef) <= maxB || n <= 1) { strcpy(tekstKort, proef); break; }
+        if (sd->textWidth(proef) <= maxB || n <= 1) { strcpy(tekstKort, proef); break; }
       } while (n > 1);
     }
-    lcd.drawString(tekstKort, x0 + tw / 2, y0 + th / 2);
+    sd->drawString(tekstKort, x0 + tw / 2, y0 + th / 2);
   }
 
   if (tegelStaat[i]) {
     // Rode streep van linksboven naar rechtsonder, met donkere rand zodat hij
     // op elk plaatje zichtbaar is ("gedempt").
     int m = tw / 8;
-    lcd.drawWideLine(x0 + m, y0 + m, x0 + tw - m, y0 + th - m, tw / 14.0f, TFT_BLACK);
-    lcd.drawWideLine(x0 + m, y0 + m, x0 + tw - m, y0 + th - m, tw / 24.0f, TFT_RED);
+    sd->drawWideLine(x0 + m, y0 + m, x0 + tw - m, y0 + th - m, tw / 14.0f, TFT_BLACK);
+    sd->drawWideLine(x0 + m, y0 + m, x0 + tw - m, y0 + th - m, tw / 24.0f, TFT_RED);
   }
 
   if (i == markeerTegel) {
@@ -662,10 +666,10 @@ void tekenTegel(int i) {
     // worden); bij afbeeldingen tekenen we het frame eroverheen.
     const int rnd = 4;
     uint16_t k = markeerKleur;
-    lcd.fillRect(x0, y0, tw, rnd, k);                        // boven
-    lcd.fillRect(x0, y0 + th - rnd, tw, rnd, k);             // onder
-    lcd.fillRect(x0, y0 + rnd, rnd, th - 2 * rnd, k);        // links
-    lcd.fillRect(x0 + tw - rnd, y0 + rnd, rnd, th - 2 * rnd, k); // rechts
+    sd->fillRect(x0, y0, tw, rnd, k);                        // boven
+    sd->fillRect(x0, y0 + th - rnd, tw, rnd, k);             // onder
+    sd->fillRect(x0, y0 + rnd, rnd, th - 2 * rnd, k);        // links
+    sd->fillRect(x0 + tw - rnd, y0 + rnd, rnd, th - 2 * rnd, k); // rechts
   }
 }
 
@@ -706,7 +710,7 @@ static int icoonY() { return strookY() + (strookH() - ICOON) / 2; }
 static int micX() { return tegelX(0); }
 static int spkX() { return toonMic ? micX() + ICOON + 10 : tegelX(0); }
 static int pctX() { return spkX() + ICOON + 6; }
-static int pctBreedte() { lcd.setFont(&fonts::Font4); return lcd.textWidth("100%"); }
+static int pctBreedte() { sd->setFont(&fonts::Font4); return sd->textWidth("100%"); }
 static int tekstX() {
   if (toonSpk) return pctX() + pctBreedte() + 24;
   if (toonMic) return micX() + ICOON + 24;
@@ -726,13 +730,9 @@ static bool inVak(int x, int y) {
 // Spotify-modus: achtergrondverloop van de kleur van de albumhoes (boven) naar
 // bijna zwart (onder). De app stuurt de kleur (KLEUR:r:g:b).
 uint8_t spR = 40, spG = 40, spB = 48;
-// Waar de Spotify-tekenfuncties op tekenen: normaal het scherm; bij een nieuw
-// nummer eerst een sprite van het hele scherm (in PSRAM), die daarna in één
-// keer naar het scherm gaat. Zo is er nooit een leeg/donker moment te zien.
-lgfx::LovyanGFX* sd = &lcd;
 static uint16_t verloopKleur(int y) {
-  int t = constrain(y * 256 / lcd.height(), 0, 255);
-  return lcd.color565(spR + ((12 - spR) * t >> 8), spG + ((12 - spG) * t >> 8),
+  int t = constrain(y * 256 / sd->height(), 0, 255);
+  return sd->color565(spR + ((12 - spR) * t >> 8), spG + ((12 - spG) * t >> 8),
                       spB + ((14 - spB) * t >> 8));
 }
 static void verloop(int x, int y, int w, int h) {
@@ -742,51 +742,51 @@ static void verloop(int x, int y, int w, int h) {
 }
 
 static uint16_t icoonKleur(int welke) {
-  return activiteit[welke] > 0 ? lcd.color565(235, 55, 45) : lcd.color565(90, 96, 108);
+  return activiteit[welke] > 0 ? sd->color565(235, 55, 45) : sd->color565(90, 96, 108);
 }
 
 static void tekenMic() {
   if (!toonMic || modus != MODUS_NORMAAL) return;
   int x = micX(), y = icoonY(), s = ICOON;
   uint16_t k = icoonKleur(0);
-  lcd.fillRect(x, y, s, s, ACHTERGROND_KLEUR);
-  lcd.fillRoundRect(x + s * 34 / 100, y, s * 32 / 100, s * 55 / 100, s * 16 / 100, k);
-  lcd.fillArc(x + s / 2, y + s * 40 / 100, s * 31 / 100, s * 31 / 100 - 3, 0, 180, k);
-  lcd.fillRect(x + s / 2 - 1, y + s * 71 / 100, 3, s * 17 / 100, k);
-  lcd.fillRect(x + s * 30 / 100, y + s - 3, s * 40 / 100, 3, k);
+  sd->fillRect(x, y, s, s, ACHTERGROND_KLEUR);
+  sd->fillRoundRect(x + s * 34 / 100, y, s * 32 / 100, s * 55 / 100, s * 16 / 100, k);
+  sd->fillArc(x + s / 2, y + s * 40 / 100, s * 31 / 100, s * 31 / 100 - 3, 0, 180, k);
+  sd->fillRect(x + s / 2 - 1, y + s * 71 / 100, 3, s * 17 / 100, k);
+  sd->fillRect(x + s * 30 / 100, y + s - 3, s * 40 / 100, 3, k);
 }
 
 static void tekenSpk() {
   if (!toonSpk || modus != MODUS_NORMAAL) return;
   int x = spkX(), y = icoonY(), s = ICOON;
   uint16_t k = icoonKleur(1);
-  lcd.fillRect(x, y, s, s, ACHTERGROND_KLEUR);
+  sd->fillRect(x, y, s, s, ACHTERGROND_KLEUR);
   int cy = y + s / 2;
-  lcd.fillRect(x + s * 6 / 100, cy - s * 15 / 100, s * 20 / 100, s * 30 / 100, k);
-  lcd.fillTriangle(x + s * 24 / 100, cy, x + s * 52 / 100, y + s * 10 / 100,
+  sd->fillRect(x + s * 6 / 100, cy - s * 15 / 100, s * 20 / 100, s * 30 / 100, k);
+  sd->fillTriangle(x + s * 24 / 100, cy, x + s * 52 / 100, y + s * 10 / 100,
                    x + s * 52 / 100, y + s * 90 / 100, k);
-  lcd.fillRect(x + s * 24 / 100, cy - s * 15 / 100, s * 28 / 100, s * 30 / 100, k);
-  lcd.fillArc(x + s * 52 / 100, cy, s * 22 / 100, s * 22 / 100 - 3, 300, 60, k);
-  lcd.fillArc(x + s * 52 / 100, cy, s * 40 / 100, s * 40 / 100 - 3, 300, 60, k);
+  sd->fillRect(x + s * 24 / 100, cy - s * 15 / 100, s * 28 / 100, s * 30 / 100, k);
+  sd->fillArc(x + s * 52 / 100, cy, s * 22 / 100, s * 22 / 100 - 3, 300, 60, k);
+  sd->fillArc(x + s * 52 / 100, cy, s * 40 / 100, s * 40 / 100 - 3, 300, 60, k);
   if (volumeStil) {                       // geluid uit: streep (wit op een rood pictogram)
     uint16_t streep = activiteit[1] > 0 ? TFT_WHITE : TFT_RED;
-    lcd.drawWideLine(x + 2, y + 2, x + s - 2, y + s - 2, 3.0f, TFT_BLACK);
-    lcd.drawWideLine(x + 2, y + 2, x + s - 2, y + s - 2, 1.6f, streep);
+    sd->drawWideLine(x + 2, y + 2, x + s - 2, y + s - 2, 3.0f, TFT_BLACK);
+    sd->drawWideLine(x + 2, y + 2, x + s - 2, y + s - 2, 1.6f, streep);
   }
 }
 
 static void tekenVolume() {
   if (!toonSpk || modus != MODUS_NORMAAL) return;
   int x = pctX(), b = pctBreedte();
-  lcd.fillRect(x, strookY(), b + 4, strookH(), ACHTERGROND_KLEUR);
+  sd->fillRect(x, strookY(), b + 4, strookH(), ACHTERGROND_KLEUR);
   if (volumePct < 0) return;
   char t[8];
   snprintf(t, sizeof(t), "%d%%", volumePct);
-  lcd.setFont(&fonts::Font4);
-  lcd.setTextDatum(textdatum_t::middle_left);
-  uint16_t k = volumeStil ? lcd.color565(110, 116, 128) : TFT_WHITE;
-  lcd.setTextColor(k, ACHTERGROND_KLEUR);
-  lcd.drawString(t, x, strookY() + strookH() / 2);
+  sd->setFont(&fonts::Font4);
+  sd->setTextDatum(textdatum_t::middle_left);
+  uint16_t k = volumeStil ? sd->color565(110, 116, 128) : TFT_WHITE;
+  sd->setTextColor(k, ACHTERGROND_KLEUR);
+  sd->drawString(t, x, strookY() + strookH() / 2);
 }
 
 // ---------------------------------------------------------------------------
@@ -872,6 +872,7 @@ static void maakRolRegel(RolRegel& r, const char* tekst, const lgfx::IFont* font
 
 // Vanuit loop(): één pixel verder, ~30 keer per seconde, alleen als er iets rolt.
 void rolTekst() {
+  if (modus == MODUS_LADEN) return;
   if ((!balkAan && modus != MODUS_SPOTIFY) || (!rolTitel.rolt && !rolArtiest.rolt)) return;
   uint32_t nu = millis();
   if ((int32_t)(nu - rolVolgende) < 0) return;
@@ -901,9 +902,9 @@ static void tekenNootVlak(int x, int y, int maat) {
 
 // Kleine muzieknoot achter "Muziek" (zelf getekend: zit niet in elk lettertype).
 static void tekenNoot(int x, int midden, uint16_t k) {
-  lcd.fillEllipse(x + 4, midden + 5, 4, 3, k);
-  lcd.fillRect(x + 7, midden - 8, 2, 13, k);
-  lcd.fillTriangle(x + 9, midden - 8, x + 14, midden - 4, x + 9, midden - 3, k);
+  sd->fillEllipse(x + 4, midden + 5, 4, 3, k);
+  sd->fillRect(x + 7, midden - 8, 2, 13, k);
+  sd->fillTriangle(x + 9, midden - 8, x + 14, midden - 4, x + 9, midden - 3, k);
 }
 
 static void tekenTitel() {
@@ -911,39 +912,39 @@ static void tekenTitel() {
   int x = tekstX(), r = tekstRechts();
   int y = strookY();
   // Muziekdeel leegmaken (zonder de hoesplek als er iets speelt).
-  lcd.fillRect(x, y, (hoesPlek() ? hoesX() - 2 : rasterRechts()) - x, strookH(), ACHTERGROND_KLEUR);
+  sd->fillRect(x, y, (hoesPlek() ? hoesX() - 2 : rasterRechts()) - x, strookH(), ACHTERGROND_KLEUR);
   if (!titel[0]) {
     vergeetRolRegel(rolTitel);
     vergeetRolRegel(rolArtiest);
     // "Muziek" met een muzieknoot erachter, samen gecentreerd in het muziekvak.
-    uint16_t grijs = lcd.color565(110, 116, 128);
+    uint16_t grijs = sd->color565(110, 116, 128);
     const int noot = 15, tussen = 6;
-    lcd.setFont(&fonts::efontJA_16);
-    lcd.setTextDatum(textdatum_t::middle_left);
-    lcd.setTextColor(grijs, ACHTERGROND_KLEUR);
-    int tw = lcd.textWidth("Muziek");
+    sd->setFont(&fonts::efontJA_16);
+    sd->setTextDatum(textdatum_t::middle_left);
+    sd->setTextColor(grijs, ACHTERGROND_KLEUR);
+    int tw = sd->textWidth("Muziek");
     int rechts = hoesAan ? hoesX() - 2 : rasterRechts();
     int begin = x + (rechts - x - (tw + tussen + noot)) / 2;
     int midden = y + strookH() / 2;
-    lcd.drawString("Muziek", begin, midden);
+    sd->drawString("Muziek", begin, midden);
     tekenNoot(begin + tw + tussen, midden, grijs);
     return;
   }
-  lcd.setFont(&fonts::efontJA_24);
-  int hT = lcd.fontHeight();
-  lcd.setFont(&fonts::efontJA_16);
-  int hA = lcd.fontHeight();
+  sd->setFont(&fonts::efontJA_24);
+  int hT = sd->fontHeight();
+  sd->setFont(&fonts::efontJA_16);
+  int hA = sd->fontHeight();
   int blok = artiest[0] ? hT + 4 + hA : hT;
   int boven = y + (strookH() - blok) / 2;
   maakRolRegel(rolTitel, titel, &fonts::efontJA_24, TFT_WHITE, x, boven, r - x);
   maakRolRegel(rolArtiest, titel[0] ? artiest : "", &fonts::efontJA_16,
-               lcd.color565(150, 156, 168), x, boven + hT + 4, r - x);
+               sd->color565(150, 156, 168), x, boven + hT + 4, r - x);
 }
 
 static void tekenHoes() {
   if (!balkAan || modus != MODUS_NORMAAL || hoesMaat <= 0) return;
   if (hoesAan && hoesBuf) {
-    lcd.pushImage(hoesX(), hoesY(), hoesMaat, hoesMaat,
+    sd->pushImage(hoesX(), hoesY(), hoesMaat, hoesMaat,
                   reinterpret_cast<const lgfx::rgb888_t*>(hoesBuf));
   } else if (titel[0]) {
     tekenNootVlak(hoesX(), hoesY(), hoesMaat);   // speelt, maar zonder hoes
@@ -955,15 +956,16 @@ static void tekenHoes() {
 // pictogrammen/volume en het muziekdeel (dat hele deel is de knop).
 static void tekenVak() {
   if (!balkAan || modus != MODUS_NORMAAL) return;
-  uint16_t lijn = lcd.color565(48, 52, 60);
-  lcd.drawFastHLine(tegelX(0), strookY() - TEGEL_AFSTAND / 2, rasterRechts() - tegelX(0), lijn);
-  lcd.drawFastVLine(vakX(), strookY() + 10, strookH() - 20, lijn);
+  uint16_t lijn = sd->color565(48, 52, 60);
+  sd->drawFastHLine(tegelX(0), strookY() - TEGEL_AFSTAND / 2, rasterRechts() - tegelX(0), lijn);
+  sd->drawFastVLine(vakX(), strookY() + 10, strookH() - 20, lijn);
 }
 
 
 static void wisStrook() {
+  if (modus != MODUS_NORMAAL) return;
   int y = strookY();
-  lcd.fillRect(0, y, lcd.width(), lcd.height() - y, ACHTERGROND_KLEUR);
+  sd->fillRect(0, y, sd->width(), sd->height() - y, ACHTERGROND_KLEUR);
 }
 
 void tekenBalken() {                      // de hele strook
@@ -986,16 +988,22 @@ void zetHoes(bool aan) {
   }
   hoesAan = aan;
   if (!balkAan || modus != MODUS_NORMAAL) return;
-  if (!aan) lcd.fillRect(hoesX(), hoesY(), hoesMaat, hoesMaat, ACHTERGROND_KLEUR);
+  if (!aan) sd->fillRect(hoesX(), hoesY(), hoesMaat, hoesMaat, ACHTERGROND_KLEUR);
   tekenTitel();
   tekenHoes();
 }
 
 void tekenSpotify();   // Spotify-modus, staat hieronder
 
+void herstartOpbouw();   // laadscherm, staat hieronder
+
 void tekenAlleTegels() {
+  if (modus == MODUS_LADEN) {             // laadscherm blijft staan
+    if (opbouwStap > 0) herstartOpbouw(); // half opgebouwd en alles veranderd: opnieuw
+    return;
+  }
   if (modus == MODUS_SPOTIFY) { tekenSpotify(); return; }   // tegels zijn dan niet te zien
-  lcd.fillScreen(ACHTERGROND_KLEUR);
+  sd->fillScreen(ACHTERGROND_KLEUR);
   for (int i = 0; i < AANTAL_TILES; i++) tekenTegel(i);
   tekenBalken();
 }
@@ -1254,7 +1262,11 @@ static void meldApp(const char* regel) {
   if (appVerbonden && cdc) cdc.print(regel);
 }
 
+void vergeetLaden();        // laadscherm, staat hieronder
+void toonTegelsNaLaden();
+
 void spotifyAan() {
+  if (modus == MODUS_LADEN) vergeetLaden();
   modus = MODUS_SPOTIFY;
   markeerTegel = -1;
   herhaalTegel = -1;
@@ -1281,7 +1293,7 @@ void spotifyUit(bool melden) {
   grootBuf = nullptr;
   grootAan = false;
   if (tijdSpr) { tijdSpr->deleteSprite(); delete tijdSpr; tijdSpr = nullptr; }
-  tekenAlleTegels();
+  toonTegelsNaLaden();                    // laadanimatie, dan in één keer de tegels
   if (melden) meldApp("MODUS:0\r\n");
 }
 
@@ -1546,14 +1558,179 @@ void wisselProfiel(int p) {
   tekenAlleTegels();
 }
 
+// ---------------------------------------------------------------------------
+// Laadscherm: ronddraaiende stippen (zoals een telefoon), alleen dat vlakje
+// wordt elk beeld opnieuw getekend.
+// ---------------------------------------------------------------------------
+static const int      LAAD_PUNTEN   = 12;
+static const int      LAAD_STRAAL   = 26;
+static const int      LAAD_PUNT     = 5;
+static const int      LAAD_VAK      = 2 * (LAAD_STRAAL + LAAD_PUNT + 2);
+static const uint32_t LAAD_FRAME_MS = 33;      // ~30 beelden per seconde
+static const uint32_t LAAD_RONDE_MS = 1000;    // één rondje per seconde
+LGFX_Sprite* laadSpr = nullptr;
+uint32_t laadVolgende = 0;
+
+static void laadFrame() {
+  if (!laadSpr) {
+    laadSpr = new LGFX_Sprite(&lcd);
+    laadSpr->setColorDepth(16);
+    if (!laadSpr->createSprite(LAAD_VAK, LAAD_VAK)) {
+      delete laadSpr;
+      laadSpr = nullptr;
+      return;
+    }
+  }
+  float fase = (float)(millis() % LAAD_RONDE_MS) * LAAD_PUNTEN / LAAD_RONDE_MS;
+  int m = LAAD_VAK / 2;
+  laadSpr->fillSprite(ACHTERGROND_KLEUR);
+  for (int k = 0; k < LAAD_PUNTEN; k++) {
+    float hoek = k * 2.0f * PI / LAAD_PUNTEN - PI / 2;              // bovenaan, met de klok mee
+    float leeftijd = fmodf(fase - k + LAAD_PUNTEN, LAAD_PUNTEN);    // 0 = de voorste stip
+    float t = 1.0f - leeftijd / LAAD_PUNTEN;
+    uint8_t g = 38 + (uint8_t)(217 * t * t);                        // staart vervaagt
+    laadSpr->fillSmoothCircle(m + cosf(hoek) * LAAD_STRAAL, m + sinf(hoek) * LAAD_STRAAL,
+                              LAAD_PUNT, laadSpr->color565(g, g, g));
+  }
+  laadSpr->pushSprite(lcd.width() / 2 - m, lcd.height() / 2 - m);
+}
+
+static const uint32_t LAAD_MIN_MS = 450;     // animatie minstens zo lang: anders flitst hij
+LGFX_Sprite* opbouwSpr = nullptr;            // het tegelscherm, onzichtbaar opgebouwd (PSRAM)
+
+static void tekenLaadscherm() {
+  lcd.fillScreen(ACHTERGROND_KLEUR);
+  laadSinds = millis();
+  laadVolgende = 0;
+  laadFrame();
+}
+
+static void stopOpbouw() {
+  if (opbouwSpr) {
+    opbouwSpr->deleteSprite();
+    delete opbouwSpr;
+    opbouwSpr = nullptr;
+  }
+  opbouwStap = -1;
+  opbouwGemist = 0;
+}
+
+void herstartOpbouw() {
+  if (opbouwStap > 0 && opbouwSpr) {
+    opbouwSpr->fillScreen(ACHTERGROND_KLEUR);
+    opbouwStap = 1;
+    opbouwGemist = 0;
+  }
+}
+
+// Laadscherm tonen (of laten staan) en op de app wachten, hooguit `ms`.
+void startLaden(uint32_t ms) {
+  laadUiterlijk = millis() + ms;
+  if (modus == MODUS_SPOTIFY) spotifyUit(false);   // zet zelf het laadscherm neer
+  stopOpbouw();                                    // eerst op de app wachten
+  if (modus == MODUS_LADEN) return;
+  modus = MODUS_LADEN;
+  markeerTegel = -1;
+  herhaalTegel = -1;
+  vingerOpTegel = false;
+  tekenLaadscherm();
+}
+
+// Laadscherm weg zonder iets te tekenen (er komt meteen iets anders).
+void vergeetLaden() {
+  wachtOpApp = false;
+  stopOpbouw();
+  if (laadSpr) {
+    laadSpr->deleteSprite();
+    delete laadSpr;
+    laadSpr = nullptr;
+  }
+  if (modus == MODUS_LADEN) modus = MODUS_NORMAAL;
+}
+
+// Laadanimatie (als die er nog niet staat) en intussen de tegels onzichtbaar
+// opbouwen; ze verschijnen in één keer (bouwStap).
+void toonTegelsNaLaden() {
+  wachtOpApp = false;
+  if (modus != MODUS_LADEN) {
+    modus = MODUS_LADEN;
+    markeerTegel = -1;
+    herhaalTegel = -1;
+    vingerOpTegel = false;
+    tekenLaadscherm();
+  }
+  if (opbouwStap < 0) opbouwStap = 0;
+}
+
+// Klaar met laden (app klaar, vangnet, of getikt).
+void stopLaden() {
+  if (modus == MODUS_LADEN) toonTegelsNaLaden();
+  else wachtOpApp = false;
+}
+
+// Eén stap van het opbouwen; tussen de stappen door loopt de animatie door.
+static void bouwStap() {
+  if (opbouwStap == 0) {
+    opbouwSpr = new LGFX_Sprite(&lcd);
+    opbouwSpr->setPsram(true);
+    opbouwSpr->setColorDepth(16);
+    if (!opbouwSpr->createSprite(lcd.width(), lcd.height())) {
+      delete opbouwSpr;
+      opbouwSpr = nullptr;
+      vergeetLaden();                      // geen geheugen: dan maar gewoon tekenen
+      tekenAlleTegels();
+      return;
+    }
+    opbouwSpr->fillScreen(ACHTERGROND_KLEUR);
+    opbouwGemist = 0;
+    opbouwStap = 1;
+    return;
+  }
+  if (opbouwStap <= AANTAL_TILES) {        // één tegel per keer
+    sd = opbouwSpr;
+    modus = MODUS_NORMAAL;                 // tekenfuncties tekenen alleen in de normale modus
+    tekenTegel(opbouwStap - 1);
+    sd = &lcd;
+    modus = MODUS_LADEN;
+    opbouwStap++;
+    return;
+  }
+  if ((int32_t)(millis() - (laadSinds + LAAD_MIN_MS)) < 0) return;   // animatie nog even
+  // De strook als laatste (die verandert het vaakst), dan alles in één keer.
+  sd = opbouwSpr;
+  modus = MODUS_NORMAAL;
+  tekenBalken();
+  sd = &lcd;
+  opbouwSpr->pushSprite(&lcd, 0, 0);
+  uint32_t gemist = opbouwGemist;
+  vergeetLaden();                          // modus is al normaal; sprites weg
+  for (int i = 0; i < AANTAL_TILES; i++) {
+    if (gemist & (1u << i)) tekenTegel(i); // veranderde terwijl hij al opgebouwd was
+  }
+}
+
+void laadTik() {
+  if (modus != MODUS_LADEN) return;
+  uint32_t nu = millis();
+  if (opbouwStap < 0) {
+    // Wachten op de app; die is weg, of het duurt te lang: dan de tegels.
+    if ((wachtOpApp && !cdc) || (int32_t)(nu - laadUiterlijk) >= 0) toonTegelsNaLaden();
+  } else {
+    bouwStap();
+    if (modus != MODUS_LADEN) return;
+  }
+  if ((int32_t)(nu - laadVolgende) < 0) return;
+  laadVolgende = nu + LAAD_FRAME_MS;
+  laadFrame();
+}
+
 // USB weg of (opnieuw) aangesloten: terug naar Standaard tot de app zich meldt.
 void verwerkUsbWissel() {
   if (!naarStandaard) return;
   naarStandaard = false;
-  zetLicht(false);                 // nieuwe computer: donker tot zijn app klaar is
-  lichtDoorApp = false;
+  klaarDoorApp = false;
   wachtOpApp = false;
-  lichtUiterlijk = millis() + LICHT_VANGNET_MS;
+  startLaden(LAAD_VANGNET_MS);     // nieuwe computer: laadscherm tot zijn app klaar is
   if (actiefProfiel != 0) wisselProfiel(0);
 }
 
@@ -1713,7 +1890,7 @@ void pasBeeldenAan() {
         lcd.setTextColor(TFT_WHITE, ACHTERGROND_KLEUR);
         lcd.setTextDatum(textdatum_t::middle_center);
         lcd.drawString("Plaatjes aanpassen aan de nieuwe tegelmaat...", lcd.width() / 2, lcd.height() / 2);
-        zetLicht(true);
+        digitalWrite(PIN_LCD_BL, HIGH);
         meldingGetoond = true;
       }
       size_t nodig = (size_t)bron * bron * 3;
@@ -1779,26 +1956,25 @@ void verwerkRegel(char* regel) {
   int len = strlen(regel);
   while (len > 0 && (regel[len-1] == '\r' || regel[len-1] == '\n')) regel[--len] = 0;
   if (len == 0) return;
-  if (wachtOpApp) lichtUiterlijk = millis() + LICHT_APP_MAX_MS;   // app is nog bezig
+  if (wachtOpApp) laadUiterlijk = millis() + LAAD_APP_MAX_MS;   // app is nog bezig
 
   if (!strncmp(regel, "LICHT:", 6)) {
     verwerkUsbWissel();            // een openstaande USB-wissel eerst
     if (regel[6] == '0') {
-      // App gaat laden. Had hij het licht al aangezet (bijv. de app herstart
-      // op dezelfde computer), dan niet laten knipperen.
-      if (!lichtDoorApp) zetLicht(false);
-      wachtOpApp = !lichtAan;
-      lichtUiterlijk = millis() + LICHT_APP_MAX_MS;
+      // App gaat laden: laadscherm. Was hij al eerder klaar (bijv. de app
+      // herstart op dezelfde computer), dan blijven de tegels gewoon staan.
+      if (!klaarDoorApp) startLaden(LAAD_APP_MAX_MS);
+      wachtOpApp = modus == MODUS_LADEN;
       cdc.println("OK LICHT:0");
     } else {
-      lichtDoorApp = true;
-      zetLicht(true);
+      klaarDoorApp = true;
+      stopLaden();
       cdc.println("OK LICHT:1");
     }
     return;
   }
   if (!strcmp(regel, "HELLO")) {
-    cdc.println("OK STREAMDECK 10");
+    cdc.println("OK STREAMDECK 11");
     return;
   }
   if (!strncmp(regel, "AGENT:", 6)) {
@@ -1899,7 +2075,7 @@ void verwerkRegel(char* regel) {
       // hetzelfde beeld als de nieuwe titel en kleur (één keer tekenen).
       if (ander) { grootAan = false; planHertekenen(); }
       else spTekst();
-    } else if (balkAan) {
+    } else if (balkAan && modus == MODUS_NORMAAL) {
       if (!titel[0] && !hoesAan) lcd.fillRect(hoesX(), hoesY(), hoesMaat, hoesMaat, ACHTERGROND_KLEUR);
       tekenTitel();
       tekenHoes();                        // noot-vlak zolang er (nog) geen hoes is
@@ -2143,8 +2319,8 @@ void verwerkRegel(char* regel) {
     cdc.println("OK CAL");   // app ziet bevestiging vóór kalibratiescherm
     delay(200);
     touch.kalibreerDwang();
+    if (modus == MODUS_LADEN) vergeetLaden();   // kalibratiescherm overschreef alles
     tekenAlleTegels();
-    zetLicht(true);
     return;
   }
   if (!strcmp(regel, "GEO")) {
@@ -2287,7 +2463,9 @@ void setup() {
   lcd.init();
   Serial.println("BOOT: display klaar");
   lcd.setRotation(SCHERM_ROTATIE);
-  lcd.fillScreen(ACHTERGROND_KLEUR);       // zwart tijdens opstarten
+  modus = MODUS_LADEN;                     // laadanimatie tot alles geladen is
+  tekenLaadscherm();
+  digitalWrite(PIN_LCD_BL, HIGH);          // pas nu aan: nooit een wit of half scherm
   Serial.println("Display gestart");
 
   // LittleFS koppelen (label "spiffs" komt uit de standaard-partitietabel) en
@@ -2304,15 +2482,16 @@ void setup() {
                 (unsigned)beeldBufGrootte);
 
   pasBeeldenAan();          // na een rasterwijziging: oude plaatjes omschalen
+  tekenLaadscherm();        // (pasBeeldenAan kan een melding getoond hebben)
   laadProfielTabel();
   laadTiles();             // na opstarten altijd Standaard, tot de app zich meldt
   tekenAlleTegels();
-  // Licht nog niet aan: dat doet de app als alles geladen is, of het vangnet.
-  lichtUiterlijk = millis() + LICHT_VANGNET_MS;
+  // Tegels komen pas als de app klaar is (LICHT:1), of na het vangnet.
+  laadUiterlijk = millis() + LAAD_VANGNET_MS;
 
-  if (touch.laadOfKalibreer()) {           // kalibratie overschreef het tile-scherm
+  if (touch.laadOfKalibreer()) {           // kalibratie overschreef het laadscherm
+    vergeetLaden();
     tekenAlleTegels();
-    zetLicht(true);                        // het kalibratiescherm zette het licht al aan
   }
 
   logBoodschap("Streamdeck klaar");
@@ -2326,8 +2505,8 @@ void loop() {
   // Touch verwerken
   int x, y;
   TouchEvent ev = touch.checkTouch(x, y);
-  if (!lichtAan && ev == DRUK) {
-    zetLicht(true);                        // eerst laten zien wat je aanraakt
+  if (modus == MODUS_LADEN) {
+    if (ev == DRUK) stopLaden();           // niet wachten: meteen de tegels
     ev = GEEN;
   }
   if (modus == MODUS_SPOTIFY) {
@@ -2377,9 +2556,7 @@ void loop() {
 
   // Vangnet naast de USB-events: poort dicht of USB weg.
   if (appVerbonden && !cdc) appVerbonden = false;
-  // Backlight: de app die aan het laden was is weg, of niemand zet het licht aan.
-  if (!lichtAan && wachtOpApp && !cdc) zetLicht(true);
-  if (!lichtAan && (int32_t)(millis() - lichtUiterlijk) >= 0) zetLicht(true);
+  laadTik();            // laadanimatie en het opbouwen erachter
   // Spotify-modus en strook horen bij de app op deze computer: weg als die er
   // niet (meer) is.
   if (modus == MODUS_SPOTIFY && !appVerbonden) spotifyUit(false);

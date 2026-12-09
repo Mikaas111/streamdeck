@@ -211,7 +211,7 @@ Geheugen is ongeveer 40 MB.
 
 ## KVM-switch
 
-- Het scherm blijft donker tot de app op die computer alles heeft geladen: het eigen profiel, de strook, de rode strepen en wat er speelt. Dat duurt meestal 1 à 2 seconden. Zo zie je het scherm nooit half opbouwen. Zonder app, of met een oude app, gaat het na 3 seconden vanzelf aan met Standaard. Tik je op het donkere scherm, dan gaat het meteen aan.
+- Tot de app op die computer alles heeft geladen, draait er een laadanimatie: het eigen profiel, de strook, de rode strepen en wat er speelt. Dat duurt meestal 1 à 2 seconden. Daarna verschijnen de tegels in één keer, je ziet het scherm dus nooit half opbouwen. Hetzelfde gebeurt als je terugkeert uit de Spotify-modus. Zonder app, of met een oude app, komen na 3 seconden vanzelf de tegels van Standaard. Tik je tijdens het laden op het scherm, dan komen ze meteen.
 - Steek de streamdeck in een KVM-poort die USB **gewoon doorgeeft**. Die heet vaak "USB 2.0" of "hub". Een poort voor "geëmuleerd" toetsenbord of muis geeft alleen een simpel toetsenbord door; dan werken de app-acties en soms ook de mediatoetsen niet.
 - Na het omschakelen meldt de streamdeck zich op de nieuwe computer aan en toont hij eerst Standaard. Zodra de app daar verbonden is, meestal binnen 1 à 2 seconden, wisselt hij naar de tegels van die computer en werken ook `mic` en `open:`.
 - `mod` wordt Cmd zodra de app op een Mac zich heeft gemeld. Zonder app, of op Windows/Linux, is `mod` Ctrl.
@@ -226,10 +226,11 @@ Geheugen is ongeveer 40 MB.
 
 Het raster stel je in met `TILE_KOLOMMEN` en `TILE_RIJEN` in `src/config.h` (nu 4×2). De tegels zijn altijd vierkant en zo groot als op het scherm past. De app neemt het raster vanzelf over. Na een wijziging schaalt de streamdeck bij de eerste start alle bestaande vierkante plaatjes om naar de nieuwe maat; opnieuw uploaden hoeft niet.
 
-Huidige firmwareversie: 10.
+Huidige firmwareversie: 11.
 
 - **Sinds 9:** de firmware kan plaatjes teruglezen (`IMGR`) en geeft controlesommen van alle plaatjes (`IMGH`). Zo ziet de app snel of een deck klopt met zijn lokale kopie. Met firmware 8 werkt de app ook, maar overnemen van zo'n deck kan dan niet.
-- **Sinds 10:** de app bepaalt wanneer de backlight aangaat (`LICHT:0` / `LICHT:1`).
+- **Sinds 10:** de app meldt wanneer hij aan het laden is en wanneer alles erop staat (`LICHT:0` / `LICHT:1`).
+- **Sinds 11:** tijdens het laden draait een laadanimatie. De tegels worden in het geheugen opgebouwd en verschijnen in één keer.
 
 PlatformIO, board `esp32-s3-devkitc-1`. Flash via de UART-poort (de CH343-poort op het devboard):
 ```
