@@ -1,0 +1,16 @@
+# PlatformIO-buildmap (wordt bij elke build opnieuw gemaakt)
+.pio/
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors / IDE
+.idea/
+.vscode/
+cmake-build-*/
+*.swp
+.DS_Store
+
+# Logboeken
+*.log

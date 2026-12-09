@@ -1,0 +1,10 @@
+pyserial>=3.5
+# Plaatjes (JPG, transparantie) en emoji. Zonder Pillow werken alleen PNG-plaatjes.
+pillow>=9.2
+# Windows: snel de microfoon dempen. Zonder pycaw gaat het via PowerShell (1-2 s trager).
+pycaw>=20230407; sys_platform == "win32"
+# Windows: albumhoes van wat er nu speelt (mediabediening van Windows).
+winrt-runtime; sys_platform == "win32"
+winrt-Windows.Foundation; sys_platform == "win32"
+winrt-Windows.Media.Control; sys_platform == "win32"
+winrt-Windows.Storage.Streams; sys_platform == "win32"
