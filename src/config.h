@@ -19,15 +19,17 @@ constexpr int TEGEL_AFSTAND = 6;    // ruimte tussen tegels
 // Achtergrondkleur van het hele scherm
 #define ACHTERGROND_KLEUR TFT_BLACK
 
-// Kleur per tegel (cyclisch). RGB565, tekst is altijd wit.
-static const uint16_t TEGEL_KLEuren[] = {
-  0xF800,  // rood
-  0x07E0,  // groen
-  0x001F,  // blauw
-  0xFD20,  // oranje
-  0xB934,  // paars
-  0x067D,  // cyaan/teal
-  0xFFE0,  // geel
-  0xF81F,  // magenta
-  0x4208   // donkergrijs
+// Standaardkleur per tegel (cyclisch), als RGB (0xRRGGBB). Rustige tinten
+// die passen bij het donkere scherm; de app gebruikt dezelfde lijst. Per
+// tegel kan de gebruiker een eigen kleur kiezen (TKLEUR).
+static const uint32_t TEGEL_KLEuren[] = {
+  0x3B6FD6,  // blauw
+  0xC2493F,  // rood
+  0x3A9A63,  // groen
+  0xC98A2B,  // amber
+  0x7D55C7,  // paars
+  0x2F9AA0,  // petrol
+  0xB0567A,  // roze
+  0x5B6B84,  // leisteen
+  0x4B5563   // grijs
 };

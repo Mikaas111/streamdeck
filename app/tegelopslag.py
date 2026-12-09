@@ -27,6 +27,7 @@ import zlib
 log = logging.getLogger("streamdeck")
 
 FIRMWARE_TERUGLEZEN = 9      # vanaf deze firmware: IMGR/IMGH
+FIRMWARE_KLEUR = 12          # vanaf deze firmware: eigen kleur per tegel (TKLEUR)
 
 
 class TegelOpslag:
@@ -35,6 +36,7 @@ class TegelOpslag:
         self._slot = threading.RLock()
         self.tegels = {}             # index -> (label, actie)
         self.beelden = set()         # indexen met een t<i>.bgr
+        self.kleuren = {}            # index -> 0xRRGGBB (alleen eigen kleuren)
         self.bestaat = False
         self._laad()
 
@@ -59,6 +61,8 @@ class TegelOpslag:
             self.tegels[i] = (str(item.get("label", "")), str(item.get("actie", "")))
             if item.get("beeld") and os.path.exists(self._beeld_pad(i)):
                 self.beelden.add(i)
+            if item.get("kleur") is not None:
+                self.kleuren[i] = int(item["kleur"])
         self.bestaat = True
 
     @staticmethod
@@ -70,12 +74,13 @@ class TegelOpslag:
 
     def _bewaar(self):
         os.makedirs(self.map, exist_ok=True)
-        indexen = sorted(set(self.tegels) | self.beelden)
+        indexen = sorted(set(self.tegels) | self.beelden | set(self.kleuren))
         data = {
             "versie": 1,
             "tegels": [{"i": i, "label": self.tegels.get(i, ("", ""))[0],
                         "actie": self.tegels.get(i, ("", ""))[1],
-                        "beeld": i in self.beelden} for i in indexen],
+                        "beeld": i in self.beelden,
+                        "kleur": self.kleuren.get(i)} for i in indexen],
         }
         self._schrijf_atomair(self._index_pad(),
                               json.dumps(data, indent=1, ensure_ascii=False).encode("utf-8"))
@@ -85,6 +90,11 @@ class TegelOpslag:
     def tegel(self, i):
         with self._slot:
             return self.tegels.get(i, ("", ""))
+
+    def kleur(self, i):
+        """Eigen kleur (0xRRGGBB) of None = standaardkleur."""
+        with self._slot:
+            return self.kleuren.get(i)
 
     def beeld(self, i, maat):
         """BGR-pixels van tegel i op maat×maat (omgeschaald als het deck een
@@ -117,6 +127,14 @@ class TegelOpslag:
             self.tegels[i] = (label, actie)
             self._bewaar()
 
+    def zet_kleur(self, i, kleur):
+        with self._slot:
+            if kleur is None:
+                self.kleuren.pop(i, None)
+            else:
+                self.kleuren[i] = int(kleur)
+            self._bewaar()
+
     def zet_beeld(self, i, bgr):
         with self._slot:
             os.makedirs(self.map, exist_ok=True)
@@ -133,8 +151,8 @@ class TegelOpslag:
             except FileNotFoundError:
                 pass
 
-    def vervang_alles(self, tegels, beelden):
-        """tegels: {i: (label, actie)}, beelden: {i: bgr-bytes}."""
+    def vervang_alles(self, tegels, beelden, kleuren=None):
+        """tegels: {i: (label, actie)}, beelden: {i: bgr-bytes}, kleuren: {i: rgb}."""
         with self._slot:
             os.makedirs(self.map, exist_ok=True)
             for i in list(self.beelden):
@@ -147,6 +165,7 @@ class TegelOpslag:
                 self._schrijf_atomair(self._beeld_pad(i), bytes(data))
             self.tegels = dict(tegels)
             self.beelden = set(beelden)
+            self.kleuren = {i: k for i, k in (kleuren or {}).items() if k is not None}
             self._bewaar()
 
     # ------------------------------------------------------------- met deck --
@@ -163,9 +182,13 @@ class TegelOpslag:
             data = link.lees_beeld(i)
             if data:
                 beelden[i] = data
-        if not ook_leeg and not beelden and not any(l or a for l, a in tegels.values()):
+        kleuren = {}
+        if link.versie >= FIRMWARE_KLEUR:
+            kleuren = {i: k for i, k in link.tegelkleuren().items() if k is not None and i < aantal}
+        if (not ook_leeg and not beelden and not kleuren
+                and not any(l or a for l, a in tegels.values())):
             return False
-        self.vervang_alles(tegels, beelden)
+        self.vervang_alles(tegels, beelden, kleuren)
         log.info("tegels van de streamdeck lokaal bewaard (%d plaatjes)", len(beelden))
         return True
 
@@ -194,6 +217,11 @@ def synchroniseer(link, opslag, status=lambda tekst: None):
         if lijst.get(i, ("", "")) != opslag.tegel(i):
             werk.append(("tegel", i))
     labels_anders = bool(werk)
+    if link.versie >= FIRMWARE_KLEUR:
+        op_deck = link.tegelkleuren()
+        for i in range(aantal):
+            if op_deck.get(i) != opslag.kleur(i):
+                werk.append(("kleur", i))
     if teruglezen:
         sommen = link.beeld_sommen()
     else:
@@ -220,6 +248,8 @@ def synchroniseer(link, opslag, status=lambda tekst: None):
     for n, (soort, i) in enumerate(werk, 1):
         if soort == "tegel":
             link.zetsel(i, *opslag.tegel(i))
+        elif soort == "kleur":
+            link.zet_tegelkleur(i, opslag.kleur(i))
         elif soort == "wis":
             link.verwijder_beeld(i)
         else:
@@ -234,10 +264,11 @@ if __name__ == "__main__":
     import tempfile
 
     class NepDeck:
-        def __init__(self, versie=9, maat=4):
+        def __init__(self, versie=12, maat=4):
             self.versie, self.maat, self.profiel, self.profiel_status = versie, maat, 1, ""
             self.tegels = {i: ("", "") for i in range(8)}
             self.beelden = {}
+            self.kleuren = {}
             self.uploads = 0
 
         def geometrie(self):
@@ -259,6 +290,15 @@ if __name__ == "__main__":
         def lees_beeld(self, i):
             return self.beelden.get(i)
 
+        def tegelkleuren(self):
+            return {i: self.kleuren.get(i) for i in range(8)}
+
+        def zet_tegelkleur(self, i, kleur):
+            if kleur is None:
+                self.kleuren.pop(i, None)
+            else:
+                self.kleuren[i] = kleur
+
         def upload_beeld(self, i, data):
             self.uploads += 1
             self.beelden[i] = bytes(data)
@@ -275,11 +315,17 @@ if __name__ == "__main__":
         oud.tegels[0] = ("Kopie", "ctrl+c")
         oud.tegels[3] = ("Mic", "mic")
         oud.beelden[3] = bytes(range(48))
+        oud.kleuren[2] = 0x3A9A63
         assert synchroniseer(oud, opslag) and opslag.bestaat
         assert TegelOpslag(map_).tegel(3) == ("Mic", "mic"), "niet bewaard"
 
         assert synchroniseer(leeg, TegelOpslag(map_)), "nieuw deck niet bijgewerkt"
         assert leeg.tegels == oud.tegels and leeg.beelden == oud.beelden
+        assert leeg.kleuren == {2: 0x3A9A63}, leeg.kleuren
+        opslag.zet_kleur(2, None)
+        opslag.zet_kleur(6, 0xC2493F)
+        synchroniseer(leeg, opslag)
+        assert leeg.kleuren == {6: 0xC2493F}, leeg.kleuren
         leeg.uploads = 0
         assert synchroniseer(leeg, opslag) is None and leeg.uploads == 0, "onnodig opnieuw gestuurd"
 

@@ -64,7 +64,9 @@ struct Tile {
   uint8_t    mods;                    // toetsen: HID-modifierbits (+ MOD_PLATFORM)
   uint8_t    keys[6];                 // toetsen: HID-usagecodes, 0 = leeg
   uint16_t   media;                   // media: HID consumer-usage
+  uint32_t   kleur;                   // 0xRRGGBB, of GEEN_KLEUR: standaardkleur
 };
+static const uint32_t GEEN_KLEUR = 0xFFFFFFFF;
 Tile tiles[AANTAL_TILES];
 
 // Wie zit er aan de andere kant? De app meldt zich met AGENT:<os>. Het OS
@@ -623,7 +625,14 @@ void tekenTegel(int i) {
   int tw = tegelGrootte(), th = tw;
   int x0 = tegelX(i), y0 = tegelY(i);
 
-  uint16_t bg = TEGEL_KLEuren[i % (sizeof(TEGEL_KLEuren) / sizeof(TEGEL_KLEuren[0]))];
+  uint32_t rgb = tiles[i].kleur != GEEN_KLEUR
+      ? tiles[i].kleur
+      : TEGEL_KLEuren[i % (sizeof(TEGEL_KLEuren) / sizeof(TEGEL_KLEuren[0]))];
+  uint8_t r = rgb >> 16, g = rgb >> 8, b = rgb;
+  uint16_t bg = lcd.color565(r, g, b);
+  // Lichte kleur: donkere tekst, anders is het label niet te lezen.
+  uint16_t tekstKleur = (r * 299 + g * 587 + b * 114) / 1000 > 160 ? lcd.color565(17, 17, 17)
+                                                                    : TFT_WHITE;
 
   if (blietAfbeelding(i, x0, y0, tw, th)) {
     // Afbeelding staat op de tegel; geen kleurvlak of tekst meer.
@@ -634,7 +643,7 @@ void tekenTegel(int i) {
     if (!tekst[0]) { snprintf(nr, sizeof(nr), "%d", i + 1); tekst = nr; }
 
     sd->setFont(&fonts::Font2);               // 16px bitmapfont
-    sd->setTextColor(TFT_WHITE, bg);
+    sd->setTextColor(tekstKleur, bg);
     sd->setTextDatum(textdatum_t::middle_center);
 
     // Label inkorten op de echte tekstbreedte tot hij (met "..") past.
@@ -1419,6 +1428,9 @@ void laadTiles() {
     snprintf(keyA, sizeof(keyA), "a%d", i);
     String lbl = nvs.getString(keyL, "");
     String act = nvs.getString(keyA, "");
+    char keyK[8];
+    snprintf(keyK, sizeof(keyK), "k%d", i);
+    tiles[i].kleur = nvs.getUInt(keyK, GEEN_KLEUR);
     strncpy(tiles[i].label, lbl.c_str(), sizeof(tiles[i].label) - 1);
     strncpy(tiles[i].actionText, act.c_str(), sizeof(tiles[i].actionText) - 1);
     tiles[i].label[sizeof(tiles[i].label) - 1] = 0;
@@ -1427,6 +1439,17 @@ void laadTiles() {
     // Een ongeldige oude actie (bijv. "test") doet gewoon niets.
     compileerActie(tiles[i].actionText, tiles[i]);
   }
+  nvs.end();
+}
+
+// Kleur apart: alleen een sleutel als er een eigen kleur is (scheelt NVS-ruimte).
+void bewaarTileKleur(int i) {
+  char ns[16], keyK[8];
+  nvsNaam(actiefProfiel, ns, sizeof(ns));
+  snprintf(keyK, sizeof(keyK), "k%d", i);
+  nvs.begin(ns, false);
+  if (tiles[i].kleur == GEEN_KLEUR) nvs.remove(keyK);
+  else nvs.putUInt(keyK, tiles[i].kleur);
   nvs.end();
 }
 
@@ -1506,24 +1529,29 @@ void kopieerProfiel(int van, int naar) {
   wisProfielOpslag(naar);
   char ns[16];
   String labels[AANTAL_TILES], acties[AANTAL_TILES];
+  uint32_t kleuren[AANTAL_TILES];
   nvsNaam(van, ns, sizeof(ns));
   nvs.begin(ns, true);
   for (int i = 0; i < AANTAL_TILES; i++) {
-    char keyL[8], keyA[8];
+    char keyL[8], keyA[8], keyK[8];
     snprintf(keyL, sizeof(keyL), "l%d", i);
     snprintf(keyA, sizeof(keyA), "a%d", i);
+    snprintf(keyK, sizeof(keyK), "k%d", i);
     labels[i] = nvs.getString(keyL, "");
     acties[i] = nvs.getString(keyA, "");
+    kleuren[i] = nvs.getUInt(keyK, GEEN_KLEUR);
   }
   nvs.end();
   nvsNaam(naar, ns, sizeof(ns));
   nvs.begin(ns, false);
   for (int i = 0; i < AANTAL_TILES; i++) {
-    char keyL[8], keyA[8];
+    char keyL[8], keyA[8], keyK[8];
     snprintf(keyL, sizeof(keyL), "l%d", i);
     snprintf(keyA, sizeof(keyA), "a%d", i);
+    snprintf(keyK, sizeof(keyK), "k%d", i);
     nvs.putString(keyL, labels[i]);
     nvs.putString(keyA, acties[i]);
+    if (kleuren[i] != GEEN_KLEUR) nvs.putUInt(keyK, kleuren[i]);
   }
   nvs.end();
 
@@ -1974,7 +2002,7 @@ void verwerkRegel(char* regel) {
     return;
   }
   if (!strcmp(regel, "HELLO")) {
-    cdc.println("OK STREAMDECK 11");
+    cdc.println("OK STREAMDECK 12");
     return;
   }
   if (!strncmp(regel, "AGENT:", 6)) {
@@ -2305,6 +2333,7 @@ void verwerkRegel(char* regel) {
     }
     snprintf(nieuw.label, sizeof(nieuw.label), "%s", label);
     snprintf(nieuw.actionText, sizeof(nieuw.actionText), "%s", actie);
+    nieuw.kleur = tiles[idx].kleur;       // kleur gaat apart (TKLEUR)
     tiles[idx] = nieuw;
     tegelStaat[idx] = 0;      // nieuwe actie: de app stuurt de status opnieuw
     if (herhaalTegel == idx) herhaalTegel = -1;
@@ -2389,6 +2418,44 @@ void verwerkRegel(char* regel) {
     }
     char ant[16];
     snprintf(ant, sizeof(ant), "IMG:%d:%d", idx, (int)beeldBestaat(idx));
+    cdc.println(ant);
+    return;
+  }
+  if (!strncmp(regel, "TKLEUR:", 7)) {
+    // TKLEUR:<i>:<rrggbb> of TKLEUR:<i>:-  -> eigen achtergrondkleur van tegel i
+    // (zonder plaatje), of terug naar de standaardkleur.
+    int idx = -1;
+    char waarde[8] = "";
+    if (sscanf(regel + 7, "%d:%7s", &idx, waarde) != 2 || idx < 0 || idx >= AANTAL_TILES) {
+      cdc.println("ERR:ONGELDIGE_KLEUR");
+      return;
+    }
+    uint32_t kleur = GEEN_KLEUR;
+    if (strcmp(waarde, "-")) {
+      char* eind = nullptr;
+      kleur = strtoul(waarde, &eind, 16);
+      if (strlen(waarde) != 6 || *eind) {
+        cdc.println("ERR:ONGELDIGE_KLEUR");
+        return;
+      }
+    }
+    tiles[idx].kleur = kleur;
+    bewaarTileKleur(idx);
+    tekenTegel(idx);
+    char ant[20];
+    snprintf(ant, sizeof(ant), "OK TKLEUR:%d", idx);
+    cdc.println(ant);
+    return;
+  }
+  if (!strcmp(regel, "TKLEUREN")) {
+    // TKLEUREN -> TKLEUREN:<rrggbb|->:...  (actief profiel, '-' = standaardkleur)
+    String ant = "TKLEUREN";
+    for (int i = 0; i < AANTAL_TILES; i++) {
+      char stuk[10];
+      if (tiles[i].kleur == GEEN_KLEUR) snprintf(stuk, sizeof(stuk), ":-");
+      else snprintf(stuk, sizeof(stuk), ":%06lx", (unsigned long)tiles[i].kleur);
+      ant += stuk;
+    }
     cdc.println(ant);
     return;
   }

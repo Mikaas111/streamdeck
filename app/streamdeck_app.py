@@ -75,8 +75,17 @@ import bijwerken  # noqa: E402
 SCRIPT = os.path.abspath(__file__)
 log = logging.getLogger("streamdeck.app")
 
-TEGEL_KLEUREN = ("#2d6cdf", "#c94f4f", "#3d9a5f", "#b07f2e",
-                 "#7a4fb0", "#2e8b8b", "#a05252", "#4f6fae", "#5a5f6b")
+# Standaardkleuren van de tegels: zelfde lijst als TEGEL_KLEuren in src/config.h.
+TEGEL_KLEUREN = ("#3b6fd6", "#c2493f", "#3a9a63", "#c98a2b",
+                 "#7d55c7", "#2f9aa0", "#b0567a", "#5b6b84", "#4b5563")
+# Te kiezen in het tegelvenster: de standaardkleuren plus een paar extra.
+KLEURKEUZE = TEGEL_KLEUREN + ("#1f2329", "#d9a521", "#d1d5db")
+
+
+def is_licht(kleur):
+    """'#rrggbb' -> True als er donkere tekst op moet (zelfde grens als de firmware)."""
+    r, g, b = (int(kleur[k:k + 2], 16) for k in (1, 3, 5))
+    return (r * 299 + g * 587 + b * 114) / 1000 > 160
 
 # (code voor de firmware, keuzetekst, kort label op de tegel)
 MEDIA = [
@@ -531,6 +540,7 @@ class App(tk.Tk):
         self.tegels = [("", "") for _ in range(self.aantal)]  # (label, actie)
         self.beelden_aan = [False] * self.aantal
         self.beeld_data = [None] * self.aantal   # BGR-pixels per tegel (voor het voorbeeld)
+        self.kleuren = [None] * self.aantal      # eigen kleur per tegel (0xRRGGBB) of None
         self._fotos = []                         # Tk vergeet plaatjes zonder referentie
         # Strook (mic + speakers + wat er speelt) onder de tegels op de streamdeck;
         # per computer aan/uit, want het geluid is per computer.
@@ -1289,6 +1299,11 @@ class App(tk.Tk):
             self.tegels = [("", "") for _ in range(self.aantal)]
             self.beelden_aan = [False] * self.aantal
             self.beeld_data = [None] * self.aantal
+            self.kleuren = [None] * self.aantal
+            if self.verbinding.versie >= tegelopslag.FIRMWARE_KLEUR:
+                for k, kleur in self.verbinding.tegelkleuren().items():
+                    if k < self.aantal:
+                        self.kleuren[k] = kleur
             self.canvas.config(width=sb + 2 * self.RAND, height=sh + 2 * self.RAND)
             tegels = self.verbinding.lijst()
             for i in range(self.aantal):
@@ -1590,6 +1605,11 @@ class App(tk.Tk):
         self._fotos.append(foto)
         return foto
 
+    def tegelkleur(self, i):
+        """Kleur van tegel i als '#rrggbb': eigen keuze of de standaardkleur."""
+        eigen = self.kleuren[i] if i < len(self.kleuren) else None
+        return f"#{eigen:06x}" if eigen is not None else TEGEL_KLEUREN[i % len(TEGEL_KLEUREN)]
+
     def _tegel_hover(self, i, aan):
         c = self.canvas
         c.itemconfig(f"rand{i}", outline=self.KLEUR_ACCENT if aan else "")
@@ -1650,10 +1670,11 @@ class App(tk.Tk):
             if foto is not None:
                 c.create_image(x, y, image=foto, anchor=tk.NW, tags=(tag,))
             else:
-                kleur = "#15181d" if self.beelden_aan[i] else TEGEL_KLEUREN[i % len(TEGEL_KLEUREN)]
+                kleur = "#15181d" if self.beelden_aan[i] else self.tegelkleur(i)
                 c.create_rectangle(x, y, x + tb, y + th, fill=kleur, outline="", tags=(tag,))
                 toon = past(label if label else str(i + 1), self._f_tegel, tb - 10)
-                c.create_text(x + tb / 2, y + th / 2, text=toon, fill="white",
+                c.create_text(x + tb / 2, y + th / 2, text=toon,
+                              fill="#111111" if is_licht(kleur) else "white",
                               font=self._f_tegel, tags=(tag,))
                 if self.beelden_aan[i]:      # plaatje dat (nog) niet te tonen is
                     c.create_text(x + tb / 2, y + th - 14, text="plaatje", fill=self.KLEUR_ZACHT,
@@ -1732,7 +1753,7 @@ class App(tk.Tk):
 
         def uitleg(tekst, rij):
             ttk.Label(detail, text=tekst, style="Klein.TLabel", foreground=self.KLEUR_ZACHT, justify=tk.LEFT,
-                      wraplength=420).grid(row=rij, column=0, columnspan=2, sticky=tk.W, pady=(6, 0))
+                      wraplength=520).grid(row=rij, column=0, columnspan=2, sticky=tk.W, pady=(6, 0))
 
         def bouw_detail(*_):
             for kind in detail.winfo_children():
@@ -1808,8 +1829,12 @@ class App(tk.Tk):
             if not nieuw_label and nieuwe_actie:
                 nieuw_label = label_suggestie(nieuwe_actie).replace(":", " ")
             nieuw_label = _kap(nieuw_label, MAX_LABEL)
+            nieuwe_kleur = gekozen_kleur["waarde"]
+            kleur_anders = kan_kleur and nieuwe_kleur != self.kleuren[i]
             try:
                 self.verbinding.zetsel(i, nieuw_label, nieuwe_actie)
+                if kleur_anders:
+                    self.verbinding.zet_tegelkleur(i, nieuwe_kleur)
             except ValueError as e:
                 messagebox.showerror("Opslaan mislukt", str(e), parent=venster)
                 return
@@ -1819,6 +1844,9 @@ class App(tk.Tk):
             # Pas ná "OK SET" van de firmware lokaal bijwerken.
             self.tegels[i] = (nieuw_label, nieuwe_actie)
             self._bewaar_lokaal(lambda o: o.zet_tegel(i, nieuw_label, nieuwe_actie))
+            if kleur_anders:
+                self.kleuren[i] = nieuwe_kleur
+                self._bewaar_lokaal(lambda o: o.zet_kleur(i, nieuwe_kleur))
             self.teken_tegels()
             self._status(f"Tegel {i + 1} opgeslagen.")
             self.bewaker.reset()
@@ -1859,9 +1887,63 @@ class App(tk.Tk):
             text="Passend pictogram op de tegel zetten")
         pictogram_vink.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(0, 8))
         if self.beelden_aan[i]:
-            ttk.Label(frame, text="De tegel toont het plaatje in plaats van de naam.",
+            ttk.Label(frame, text="De tegel toont het plaatje in plaats van de naam en kleur.",
                       style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=420).grid(row=4, column=0, columnspan=2,
                                                                  sticky=tk.W, pady=(0, 8))
+
+        # Kleur (zichtbaar als de tegel geen plaatje heeft)
+        gekozen_kleur = {"waarde": self.kleuren[i] if i < len(self.kleuren) else None}
+        kan_kleur = self.verbinding.versie >= tegelopslag.FIRMWARE_KLEUR
+        kleurrij = ttk.Frame(frame)
+        kleurrij.grid(row=5, column=0, columnspan=2, sticky=tk.EW, pady=(0, 10))
+        ttk.Label(kleurrij, text="Kleur").grid(row=0, column=0, sticky=tk.W, padx=(0, 12))
+        stalen = ttk.Frame(kleurrij)
+        stalen.grid(row=0, column=1, sticky=tk.W)
+        kleur_uitleg = ttk.Label(kleurrij, style="Klein.TLabel", foreground=self.KLEUR_ZACHT)
+        kleur_uitleg.grid(row=1, column=1, sticky=tk.W, pady=(4, 0))
+        staal_lijst = []
+
+        def toon_keuze():
+            k = gekozen_kleur["waarde"]
+            for staal, hexwaarde in staal_lijst:
+                gekozen = k is not None and int(hexwaarde[1:], 16) == k
+                staal.config(highlightbackground=self.KLEUR_TEKST if gekozen
+                             else self.KLEUR_ACHTERGROND)
+            if not kan_kleur:
+                kleur_uitleg.config(text="Werk de firmware bij (Updates) om de kleur te kiezen.")
+            elif k is None:
+                kleur_uitleg.config(text="Standaardkleur")
+            else:
+                kleur_uitleg.config(text=f"#{k:06X}")
+
+        def kies(k):
+            if kan_kleur:
+                gekozen_kleur["waarde"] = k
+                toon_keuze()
+
+        def eigen_kleur():
+            from tkinter import colorchooser
+            begin = self.tegelkleur(i) if gekozen_kleur["waarde"] is None \
+                else f"#{gekozen_kleur['waarde']:06x}"
+            _, hexwaarde = colorchooser.askcolor(color=begin, parent=venster,
+                                                 title=f"Kleur van tegel {i + 1}")
+            if hexwaarde:
+                kies(int(hexwaarde[1:], 16))
+
+        for k, hexwaarde in enumerate(KLEURKEUZE):
+            staal = tk.Frame(stalen, width=22, height=22, bg=hexwaarde, highlightthickness=2,
+                             highlightbackground=self.KLEUR_ACHTERGROND,
+                             cursor="hand2" if kan_kleur else "")
+            staal.grid(row=0, column=k, padx=(0, 4))
+            staal.bind("<Button-1>", lambda e, h=hexwaarde: kies(int(h[1:], 16)))
+            staal_lijst.append((staal, hexwaarde))
+        eigen_knop = ttk.Button(stalen, text="Eigen…", command=eigen_kleur,
+                                state=tk.NORMAL if kan_kleur else tk.DISABLED)
+        eigen_knop.grid(row=0, column=len(KLEURKEUZE), padx=(6, 4))
+        ttk.Button(stalen, text="Standaard", command=lambda: kies(None),
+                   state=tk.NORMAL if kan_kleur else tk.DISABLED).grid(
+            row=0, column=len(KLEURKEUZE) + 1)
+        toon_keuze()
 
         knoppen = ttk.Frame(frame)
         knoppen.grid(row=7, column=0, columnspan=2, sticky=tk.EW)

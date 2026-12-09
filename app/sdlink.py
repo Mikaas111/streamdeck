@@ -29,8 +29,10 @@ Protocol (kolongescheiden, \\n-gewapend; firmware println't CRLF):
   IMGD:<i>             -> OK IMGD:<i>
   IMGH                 -> IMGH:<crc>:<crc>:... (firmware 9; '-' = geen plaatje)
   IMGR:<i>             -> IMGR:<i>:<bytes>, D:<base64>-regels, OK IMGR:<i> (firmware 9)
-  LICHT:<0|1>          -> OK LICHT:<0|1> (firmware 10): 0 = app laadt, scherm donker
-                          houden; 1 = alles staat erop, backlight aan
+  LICHT:<0|1>          -> OK LICHT:<0|1> (firmware 10): 0 = app laadt (laadscherm);
+                          1 = alles staat erop
+  TKLEUR:<i>:<rrggbb|-> -> OK TKLEUR:<i> (firmware 12): eigen kleur van tegel i, '-' = standaard
+  TKLEUREN             -> TKLEUREN:<rrggbb|->:... (firmware 12)
   IMG:<i>:<bytes>      -> OK IMG, daarna per kadens een 'AK'-regel; einde
                           'OK IMG DONE:<i>'. Sturen van bytes: <=512 per
                           blok en wachten op de AK vóór het volgende blok.
@@ -75,6 +77,7 @@ FOUTTEKSTEN = {
     "ERR:ONGELDIGE_ID": "De streamdeck weigerde de computer-ID van deze app.",
     "ERR:ONGELDIGE_STAAT": "De streamdeck begreep de statusmelding niet.",
     "ERR:GEEN_RUIMTE": "Er is geen lege ruimte op het scherm voor de niveaubalken.",
+    "ERR:ONGELDIGE_KLEUR": "De streamdeck begreep de tegelkleur niet.",
     "ERR:ONBEKEND": "De firmware kent dit commando niet (oude firmware?).",
 }
 
@@ -523,6 +526,17 @@ class StreamDeckLink:
         """Firmware 10+: backlight. False = 'ik laad nog' (scherm blijft donker),
         True = alles staat erop."""
         self.stuur(f"LICHT:{1 if aan else 0}", "OK LICHT", timeout)
+
+    def tegelkleuren(self, timeout=4.0):
+        """Firmware 12+: {index: 0xRRGGBB of None (standaardkleur)}."""
+        ant = self.stuur("TKLEUREN", "TKLEUREN:", timeout)
+        return {i: (None if d == "-" else int(d, 16))
+                for i, d in enumerate(ant.split(":")[1:])}
+
+    def zet_tegelkleur(self, index, kleur, timeout=4.0):
+        """Firmware 12+: eigen achtergrondkleur (0xRRGGBB) of None = standaard."""
+        waarde = "-" if kleur is None else f"{int(kleur) & 0xFFFFFF:06x}"
+        self.stuur(f"TKLEUR:{index}:{waarde}", f"OK TKLEUR:{index}", timeout)
 
     def beeld_sommen(self, timeout=6.0):
         """Firmware 9+: {index: crc32 of None} van de plaatjes in het actieve profiel."""

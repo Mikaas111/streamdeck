@@ -23,6 +23,7 @@ Een zelfgebouwde streamdeck met 8 tegels (4×2): een ESP32-S3 met een 3,5"-touch
 
 - **Pictogram:** kies je een actie zoals microfoon, volume, afspelen of een programma, dan zet de app er bij het opslaan vanzelf een passend pictogram op. Bij een programma is dat zijn eigen icoon (Firefox, Spotify, ...), bij een website een wereldbol en bij een map een mapje. Uitzetten kan met het vinkje in het tegelvenster, en de knop **Pictogram** zet hem later alsnog.
 - **Eigen plaatje of emoji:** vervangt het pictogram. Transparante delen worden zwart. Een foto wordt vierkant bijgesneden; een logo met transparante achtergrond past er in zijn geheel op.
+- **Kleur:** een tegel zonder plaatje toont zijn naam op een gekleurd vlak. Kies in het tegelvenster een kleur uit de rij, een eigen kleur via **Eigen…**, of **Standaard**. Op een lichte kleur wordt de tekst vanzelf donker. De kleur staat op de streamdeck en gaat mee in de lokale kopie (firmware 12 of nieuwer).
 - **Rode streep = gedempt:** een tegel voor "Microfoon dempen" of "Geluid aan/uit" krijgt een rode streep zolang de microfoon of het geluid van die computer uit staat. Dat werkt ook als je dempt met het toetsenbord, via de taakbalk of in een ander programma: de app kijkt elke seconde. De streep werkt alleen als de app op die computer draait. Op Windows heb je daarvoor `pycaw` nodig; de gebouwde app heeft dat al aan boord.
 
 ## Strook onder de tegels
@@ -216,11 +217,12 @@ Geheugen is ongeveer 40 MB.
 
 Het raster stel je in met `TILE_KOLOMMEN` en `TILE_RIJEN` in `src/config.h` (nu 4×2). De tegels zijn altijd vierkant en zo groot als op het scherm past. De app neemt het raster vanzelf over. Na een wijziging schaalt de streamdeck bij de eerste start alle bestaande vierkante plaatjes om naar de nieuwe maat; opnieuw uploaden hoeft niet.
 
-Huidige firmwareversie: 11.
+Huidige firmwareversie: 12.
 
 - **Sinds 9:** de firmware kan plaatjes teruglezen (`IMGR`) en geeft controlesommen van alle plaatjes (`IMGH`). Zo ziet de app snel of een deck klopt met zijn lokale kopie. Met firmware 8 werkt de app ook, maar overnemen van zo'n deck kan dan niet.
 - **Sinds 10:** de app meldt wanneer hij aan het laden is en wanneer alles erop staat (`LICHT:0` / `LICHT:1`).
 - **Sinds 11:** tijdens het laden draait een laadanimatie. De tegels worden in het geheugen opgebouwd en verschijnen in één keer.
+- **Sinds 12:** per tegel een eigen kleur (`TKLEUR:<i>:<rrggbb|->`, `TKLEUREN`). De standaardkleuren zijn rustiger en gelijk aan die in de app.
 
 PlatformIO, board `esp32-s3-devkitc-1`. Flash via de UART-poort (de CH343-poort op het devboard):
 ```
