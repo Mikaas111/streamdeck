@@ -176,7 +176,7 @@ def _desktop_bestand(cmd, extra=""):
     return ("[Desktop Entry]\n"
             "Type=Application\n"
             f"Name={APP_NAAM}\n"
-            "Comment=Instellingen en acties voor de StreamDeck\n"
+            "Comment=Settings and actions for the StreamDeck\n"
             f"Exec={_desktop_exec(cmd)}\n"
             f"Icon={_linux_pictogram()}\n"
             "Terminal=false\n"

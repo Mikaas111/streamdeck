@@ -206,7 +206,7 @@ def synchroniseer(link, opslag, status=lambda tekst: None):
 
     if not opslag.bestaat:
         if opslag.neem_over(link, aantal, ook_leeg=False):
-            return "De tegels van deze streamdeck staan nu ook op deze computer."
+            return "The tiles of this streamdeck are now also saved on this computer."
         return None
 
     lijst = link.lijst()
@@ -244,7 +244,7 @@ def synchroniseer(link, opslag, status=lambda tekst: None):
     if not werk:
         return None
 
-    status("Tegels van deze computer op de streamdeck zetten…")
+    status("Putting this computer's tiles on the streamdeck…")
     for n, (soort, i) in enumerate(werk, 1):
         if soort == "tegel":
             link.zetsel(i, *opslag.tegel(i))
@@ -253,10 +253,10 @@ def synchroniseer(link, opslag, status=lambda tekst: None):
         elif soort == "wis":
             link.verwijder_beeld(i)
         else:
-            status(f"Tegels van deze computer op de streamdeck zetten… ({n}/{len(werk)})")
+            status(f"Putting this computer's tiles on the streamdeck… ({n}/{len(werk)})")
             link.upload_beeld(i, beelden[i])
     log.info("streamdeck bijgewerkt met de lokale tegels: %s", werk)
-    return "De streamdeck heeft nu de tegels van deze computer."
+    return "The streamdeck now has the tiles of this computer."
 
 
 if __name__ == "__main__":

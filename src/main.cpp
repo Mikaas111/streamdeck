@@ -931,11 +931,11 @@ static void tekenTitel() {
     sd->setFont(&fonts::efontJA_16);
     sd->setTextDatum(textdatum_t::middle_left);
     sd->setTextColor(grijs, ACHTERGROND_KLEUR);
-    int tw = sd->textWidth("Muziek");
+    int tw = sd->textWidth("Music");
     int rechts = hoesAan ? hoesX() - 2 : rasterRechts();
     int begin = x + (rechts - x - (tw + tussen + noot)) / 2;
     int midden = y + strookH() / 2;
-    sd->drawString("Muziek", begin, midden);
+    sd->drawString("Music", begin, midden);
     tekenNoot(begin + tw + tussen, midden, grijs);
     return;
   }
@@ -1917,7 +1917,7 @@ void pasBeeldenAan() {
         lcd.setFont(&fonts::Font2);
         lcd.setTextColor(TFT_WHITE, ACHTERGROND_KLEUR);
         lcd.setTextDatum(textdatum_t::middle_center);
-        lcd.drawString("Plaatjes aanpassen aan de nieuwe tegelmaat...", lcd.width() / 2, lcd.height() / 2);
+        lcd.drawString("Resizing images for the new tile size...", lcd.width() / 2, lcd.height() / 2);
         digitalWrite(PIN_LCD_BL, HIGH);
         meldingGetoond = true;
       }
@@ -2002,7 +2002,7 @@ void verwerkRegel(char* regel) {
     return;
   }
   if (!strcmp(regel, "HELLO")) {
-    cdc.println("OK STREAMDECK 12");
+    cdc.println("OK STREAMDECK 13");
     return;
   }
   if (!strncmp(regel, "AGENT:", 6)) {

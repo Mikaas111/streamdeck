@@ -1,17 +1,17 @@
 #!/bin/sh
-# StreamDeck-app installeren of bijwerken op macOS en Linux:
+# Install or update the StreamDeck app on macOS and Linux:
 #
 #     curl -fsSL https://raw.githubusercontent.com/Mikaas111/streamdeck/main/installeer.sh | sh
 #
-# Haalt de nieuwste versie van GitHub, zet hem op de vaste plek en maakt een
-# menu-item (Linux) en starten bij inloggen aan. Geen beheerdersrechten nodig.
+# Downloads the latest version from GitHub, installs it in the usual place and
+# sets up a menu entry (Linux) and start at login. No admin rights needed.
 #   macOS:  ~/Applications/StreamDeck.app
 #   Linux:  ~/.local/share/streamdeck-app  (+ app-menu)
 set -eu
 
 REPO="Mikaas111/streamdeck"
 
-fout() { printf 'Fout: %s\n' "$1" >&2; exit 1; }
+fout() { printf 'Error: %s\n' "$1" >&2; exit 1; }
 
 os=$(uname -s)
 arch=$(uname -m)
@@ -23,23 +23,23 @@ case "$os" in
     exe="$doel/Contents/MacOS/StreamDeck"
     ;;
   Linux)
-    [ "$arch" = "x86_64" ] || fout "er is alleen een versie voor x86_64 (deze computer: $arch)"
+    [ "$arch" = "x86_64" ] || fout "there is only a build for x86_64 (this computer: $arch)"
     pakket="StreamDeck-linux.tar.gz"
     doel="${XDG_DATA_HOME:-$HOME/.local/share}/streamdeck-app"
     exe="$doel/StreamDeck"
     ;;
   *)
-    fout "dit script is voor macOS en Linux; gebruik op Windows StreamDeck-Setup.exe"
+    fout "this script is for macOS and Linux; on Windows use StreamDeck-Setup.exe"
     ;;
 esac
 
-command -v curl >/dev/null 2>&1 || fout "curl ontbreekt"
+command -v curl >/dev/null 2>&1 || fout "curl is missing"
 werk=$(mktemp -d)
 trap 'rm -rf "$werk"' EXIT INT TERM
 
-echo "StreamDeck downloaden ($pakket)…"
+echo "Downloading StreamDeck ($pakket)…"
 curl -fL --progress-bar "https://github.com/$REPO/releases/latest/download/$pakket" -o "$werk/$pakket" \
-  || fout "downloaden mislukt"
+  || fout "download failed"
 
 mkdir -p "$werk/uit"
 if [ "$os" = "Darwin" ]; then
@@ -49,7 +49,7 @@ else
   tar -xzf "$werk/$pakket" -C "$werk/uit"
   nieuw="$werk/uit/StreamDeck"
 fi
-[ -e "$nieuw" ] || fout "het pakket ziet er niet uit als de app"
+[ -e "$nieuw" ] || fout "the package does not look like the app"
 
 # Draait hij al? Dan netjes laten afsluiten (laat de streamdeck los).
 if [ -x "$exe" ]; then
@@ -59,7 +59,7 @@ if [ -x "$exe" ]; then
   sleep 1
 fi
 
-echo "Installeren in $doel…"
+echo "Installing to $doel…"
 mkdir -p "$(dirname "$doel")"
 rm -rf "$doel.oud"
 [ -e "$doel" ] && mv "$doel" "$doel.oud"
@@ -79,8 +79,8 @@ if [ "$os" = "Linux" ]; then
   [ -n "$groep" ] || groep=$(getent group dialout >/dev/null 2>&1 && echo dialout || echo uucp)
   if getent group "$groep" >/dev/null 2>&1 && ! id -nG | tr ' ' '\n' | grep -qx "$groep"; then
     echo
-    echo "Let op: om de streamdeck te mogen gebruiken moet je in de groep '$groep'."
-    echo "Voer dit één keer uit en log daarna opnieuw in:"
+    echo "Note: to use the streamdeck you need to be in the group '$groep'."
+    echo "Run this once, then log out and back in:"
     echo "    sudo usermod -aG $groep \"\$USER\""
   fi
   nohup "$exe" >/dev/null 2>&1 &
@@ -89,5 +89,5 @@ else
 fi
 
 echo
-echo "Klaar. StreamDeck draait en start voortaan bij het inloggen."
-echo "Bijwerken kan later met de knop Updates in de app."
+echo "Done. StreamDeck is running and now starts when you log in."
+echo "Later updates: use the Updates button in the app."

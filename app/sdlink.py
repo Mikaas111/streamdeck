@@ -65,20 +65,21 @@ MAX_LABEL = 23        # firmware: char label[24]
 MAX_ACTIE = 95        # firmware: char actionText[96]
 
 FOUTTEKSTEN = {
-    "ERR:ONGELDIGE_SET": "De streamdeck begreep het SET-commando niet.",
-    "ERR:TE_LANG": f"Label (max {MAX_LABEL}) of actie (max {MAX_ACTIE} tekens) is te lang.",
-    "ERR:ONGELDIGE_ACTIE": ("De streamdeck kent deze actie niet. Toetsen: bijv. ctrl, shift, alt, "
-                            "win/cmd, mod, enter, esc, tab, delete, home, up/down/left/right, "
-                            "F1..F12 of één letter/cijfer, gescheiden door '+'. "
-                            "Of: volup, voldown, mute, playpause, next, prev, stop, mic, open:<programma>."),
-    "ERR:GEEN_APPACTIE": "Deze tegel heeft geen app-actie (mic of open:…).",
-    "ERR:GEEN_APP": "De streamdeck ziet geen aangemelde app.",
-    "ERR:GEEN_PROFIEL": "Dat profiel bestaat niet (meer) op de streamdeck.",
-    "ERR:ONGELDIGE_ID": "De streamdeck weigerde de computer-ID van deze app.",
-    "ERR:ONGELDIGE_STAAT": "De streamdeck begreep de statusmelding niet.",
-    "ERR:GEEN_RUIMTE": "Er is geen lege ruimte op het scherm voor de niveaubalken.",
-    "ERR:ONGELDIGE_KLEUR": "De streamdeck begreep de tegelkleur niet.",
-    "ERR:ONBEKEND": "De firmware kent dit commando niet (oude firmware?).",
+    "ERR:ONGELDIGE_SET": "The streamdeck did not understand the SET command.",
+    "ERR:TE_LANG": f"The name (max {MAX_LABEL}) or action (max {MAX_ACTIE} characters) is too long.",
+    "ERR:ONGELDIGE_ACTIE": ("The streamdeck does not know this action. Keys: for example ctrl, "
+                            "shift, alt, win/cmd, mod, enter, esc, tab, delete, home, "
+                            "up/down/left/right, F1..F12 or a single letter/digit, joined with "
+                            "'+'. Or: volup, voldown, mute, playpause, next, prev, stop, mic, "
+                            "open:<app>."),
+    "ERR:GEEN_APPACTIE": "This tile has no app action (mic or open:…).",
+    "ERR:GEEN_APP": "The streamdeck sees no connected app.",
+    "ERR:GEEN_PROFIEL": "That computer is not (or no longer) on the streamdeck.",
+    "ERR:ONGELDIGE_ID": "The streamdeck refused the computer ID of this app.",
+    "ERR:ONGELDIGE_STAAT": "The streamdeck did not understand the status message.",
+    "ERR:GEEN_RUIMTE": "There is no free space on the screen for the strip.",
+    "ERR:ONGELDIGE_KLEUR": "The streamdeck did not understand the tile color.",
+    "ERR:ONBEKEND": "The firmware does not know this command (old firmware?).",
 }
 
 
@@ -87,7 +88,7 @@ class FirmwareFout(RuntimeError):
 
     def __init__(self, regel):
         self.regel = regel
-        super().__init__(FOUTTEKSTEN.get(regel, f"firmware-fout: {regel}"))
+        super().__init__(FOUTTEKSTEN.get(regel, f"firmware error: {regel}"))
 
 
 class VerbindingWeg(RuntimeError):
@@ -186,9 +187,9 @@ class StreamDeckLink:
             tekst = str(e)
             if "busy" in tekst.lower() or "lock" in tekst.lower() or "Errno 16" in tekst or "Errno 11" in tekst:
                 raise VerbindingWeg(
-                    f"{poort} is al in gebruik door een ander programma "
-                    "(bijv. de seriële monitor in CLion/PlatformIO). Sluit die eerst.") from e
-            raise VerbindingWeg(f"kan {poort} niet openen: {tekst}") from e
+                    f"{poort} is already in use by another program (for example a serial "
+                    "monitor in CLion/PlatformIO). Close that first.") from e
+            raise VerbindingWeg(f"cannot open {poort}: {tekst}") from e
         self.regels = queue.Queue()          # ('regel'|'fout', tekst) uit reader-thread
         self.stopper = threading.Event()
         self.weg = False                     # True zodra de poort onbruikbaar is
@@ -284,22 +285,22 @@ class StreamDeckLink:
             except queue.Empty:
                 continue
             if soort == "fout":
-                raise VerbindingWeg(f"verbinding met de streamdeck verbroken: {waarde}")
+                raise VerbindingWeg(f"connection to the streamdeck lost: {waarde}")
             if waarde.startswith("ERR:"):
                 raise FirmwareFout(waarde)
             if filter_fn is None or filter_fn(waarde):
                 return waarde
-        raise TimeoutError(f"geen antwoord van de streamdeck binnen {timeout:.0f}s")
+        raise TimeoutError(f"no answer from the streamdeck within {timeout:.0f}s")
 
     def _schrijf(self, data):
         if self.weg:
-            raise VerbindingWeg("verbinding met de streamdeck is verbroken")
+            raise VerbindingWeg("the connection to the streamdeck was lost")
         try:
             self.ser.write(data)
             self.ser.flush()
         except Exception as e:
             self.weg = True
-            raise VerbindingWeg(f"sturen mislukt: {e}") from e
+            raise VerbindingWeg(f"sending failed: {e}") from e
 
     def stuur(self, commando, verwacht, timeout=6.0):
         """Stuur één regel en wacht op het antwoord dat met `verwacht` begint."""
@@ -326,8 +327,8 @@ class StreamDeckLink:
                     return ant
             except (TimeoutError, FirmwareFout) as e:
                 laatste_fout = e
-        raise RuntimeError(f"geen streamdeck die antwoordt op {self.poort} ({laatste_fout}). "
-                           "Staat het kalibratiescherm misschien open?")
+        raise RuntimeError(f"no streamdeck answering on {self.poort} ({laatste_fout}). "
+                           "Is the calibration screen open?")
 
     def meld_aan(self, os_naam, computer_id=None, computer_naam=None, timeout=15.0):
         """Meld deze app aan als ontvanger van app-acties (mic, open:…).
@@ -487,13 +488,13 @@ class StreamDeckLink:
 
     def zetsel(self, index, label, actie, timeout=6.0):
         if ":" in label:
-            raise ValueError("een tegellabel mag geen dubbele punt bevatten")
+            raise ValueError("a tile name cannot contain a colon")
         if len(label.encode("utf-8")) > MAX_LABEL:
-            raise ValueError(f"label is te lang (max {MAX_LABEL} tekens)")
+            raise ValueError(f"the name is too long (max {MAX_LABEL} characters)")
         if len(actie.encode("utf-8")) > MAX_ACTIE:
-            raise ValueError(f"actie is te lang (max {MAX_ACTIE} tekens)")
+            raise ValueError(f"the action is too long (max {MAX_ACTIE} characters)")
         if "\n" in label + actie or "\r" in label + actie:
-            raise ValueError("label/actie mogen geen regeleinde bevatten")
+            raise ValueError("the name and action cannot contain line breaks")
         # SET hertekent alle tegels (met beelden ~1 s): ruime timeout.
         self.stuur(f"SET:{index}:{label}:{actie}", f"OK SET:{index}", timeout)
         return True
@@ -510,7 +511,7 @@ class StreamDeckLink:
         ant = self.stuur("GEO", "OK GEO:", timeout)
         m = re.match(r"^OK GEO:(\d+):(\d+):(\d+):(\d+)(?::(\d+):(\d+):(\d+))?$", ant)
         if not m:
-            raise RuntimeError(f"ongeldige geometrie: {ant!r}")
+            raise RuntimeError(f"invalid geometry: {ant!r}")
         sb, sh, tb, th = (int(g) for g in m.groups()[:4])
         if m.group(5):
             kol, rij, afstand = int(m.group(5)), int(m.group(6)), int(m.group(7))
@@ -560,7 +561,7 @@ class StreamDeckLink:
                 stukken.append(base64.b64decode(regel[2:]))
             data = b"".join(stukken)
             if len(data) != grootte:
-                raise RuntimeError(f"plaatje {index}: {len(data)} van {grootte} bytes ontvangen")
+                raise RuntimeError(f"image {index}: received {len(data)} of {grootte} bytes")
             return data
 
     def verwijder_beeld(self, index, timeout=6.0):

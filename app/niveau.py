@@ -55,13 +55,13 @@ def ondersteund():
     if n == "linux":
         if shutil.which("parec") and shutil.which("pactl"):
             return True, ""
-        return False, "parec/pactl ontbreken (pakket pulseaudio-utils)."
+        return False, "parec/pactl are missing (package pulseaudio-utils)."
     if n == "win":
         try:
             import pycaw  # noqa: F401
             return True, ""
         except ImportError:
-            return False, "Hiervoor is pycaw nodig (zit in de gebouwde app)."
+            return False, "This needs pycaw (included in the installed app)."
     return True, ""
 
 
@@ -77,8 +77,8 @@ def naar_procent(piek):
 # ---------------------------------------------------------------------------
 def lijst_apparaten():
     """[(id, naam, soort)] met soort "mic" of "spk"; de standaardapparaten eerst."""
-    uit = [(STANDAARD_MIC, "Standaard microfoon", "mic"),
-           (STANDAARD_SPK, "Standaard speakers", "spk")]
+    uit = [(STANDAARD_MIC, "Default microphone", "mic"),
+           (STANDAARD_SPK, "Default speakers", "spk")]
     try:
         n = os_naam()
         if n == "linux":

@@ -96,15 +96,15 @@ def _open(url, token=None, accept="application/vnd.github+json", timeout=20):
         return urllib.request.urlopen(verzoek, timeout=timeout, context=_ssl_context())
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            raise UpdateFout("GitHub weigert het token (verlopen of verkeerd ingevuld?).") from e
+            raise UpdateFout("GitHub refused the token (expired or mistyped?).") from e
         if e.code == 404:
-            raise UpdateFout("Er is nog geen versie te downloaden.") from e
+            raise UpdateFout("There is no version to download yet.") from e
         if e.code == 403:
-            raise UpdateFout("GitHub weigert de vraag (te vaak gevraagd?). Probeer het over "
-                             "een uur opnieuw.") from e
-        raise UpdateFout(f"GitHub gaf een fout: {e.code} {e.reason}") from e
+            raise UpdateFout("GitHub refused the request (too many requests?). Try again in "
+                             "an hour.") from e
+        raise UpdateFout(f"GitHub returned an error: {e.code} {e.reason}") from e
     except urllib.error.URLError as e:
-        raise UpdateFout(f"Geen verbinding met GitHub: {e.reason}") from e
+        raise UpdateFout(f"Cannot reach GitHub: {e.reason}") from e
 
 
 def zoek_release(token=None):
@@ -113,7 +113,7 @@ def zoek_release(token=None):
         rel = json.load(r)
     assets = {a["name"]: a for a in rel.get("assets", [])}
     if ASSET_VERSIE not in assets:
-        raise UpdateFout(f"Release {rel.get('tag_name')} heeft geen {ASSET_VERSIE}.")
+        raise UpdateFout(f"Release {rel.get('tag_name')} has no {ASSET_VERSIE}.")
     with _open(assets[ASSET_VERSIE]["url"], token, accept="application/octet-stream") as r:
         data = json.loads(r.read().decode("utf-8"))
     return {"tag": rel.get("tag_name", "?"), "app": int(data["app"]),
@@ -137,7 +137,7 @@ def download(asset, token, doel, voortgang=None):
                 if voortgang and totaal:
                     voortgang(min(100, binnen * 100 // totaal))
     if asset.get("size") and os.path.getsize(tmp) != asset["size"]:
-        raise UpdateFout(f"{asset['name']} is niet helemaal binnengekomen.")
+        raise UpdateFout(f"{asset['name']} was not downloaded completely.")
     os.replace(tmp, doel)
     return doel
 
@@ -202,8 +202,8 @@ def _esptool(argumenten, voortgang=None):
     try:
         import esptool
     except ImportError as e:
-        raise UpdateFout("esptool ontbreekt (pip install esptool); de gebouwde app heeft "
-                         "hem wel.") from e
+        raise UpdateFout("esptool is missing (pip install esptool); the installed app "
+                         "includes it.") from e
     uit = _Regels(voortgang)
     try:
         with contextlib.redirect_stdout(uit), contextlib.redirect_stderr(uit):
@@ -239,8 +239,8 @@ def naar_bootloader(poort, serie, voor, wacht=10.0):
         if kandidaten:
             time.sleep(0.5)              # poort even laten klaarzetten
             return [d for _, d in sorted(kandidaten)]
-    raise UpdateFout("De streamdeck ging niet naar de flashmodus. Haal hem even los, "
-                     "steek hem weer in en probeer het opnieuw.")
+    raise UpdateFout("The streamdeck did not enter flash mode. Unplug it, plug it back in "
+                     "and try again.")
 
 
 def flash_firmware(poort, bestand, voortgang=None):
@@ -258,7 +258,7 @@ def flash_firmware(poort, bestand, voortgang=None):
             return kandidaat
         except UpdateFout as e:
             laatste = e
-    raise laatste or UpdateFout("Geen bootloaderpoort gevonden.")
+    raise laatste or UpdateFout("No bootloader port found.")
 
 
 def herstart_via_bootloader(bootpoort):
@@ -319,7 +319,7 @@ def pak_uit(archief):
                     t.extractall(werk)
             bron = os.path.join(werk, "StreamDeck")
         if not os.path.exists(_programma(bron)):
-            raise UpdateFout("Het gedownloade pakket ziet er niet uit als de app.")
+            raise UpdateFout("The downloaded package does not look like the app.")
         os.replace(bron, nieuw)
     finally:
         shutil.rmtree(werk, ignore_errors=True)

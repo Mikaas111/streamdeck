@@ -1,5 +1,7 @@
 # StreamDeck (ESP32-S3)
 
+_De app zelf is Engelstalig; deze uitleg is in het Nederlands._
+
 Een zelfgebouwde streamdeck met 8 tegels (4×2): een ESP32-S3 met een 3,5"-touchscreen dat zich op de computer aanmeldt als USB-toetsenbord en als serieel kanaal. Werkt op Windows, macOS en Linux, ook achter een KVM-switch.
 
 ## Wat kan een tegel?
@@ -21,10 +23,10 @@ Een zelfgebouwde streamdeck met 8 tegels (4×2): een ESP32-S3 met een 3,5"-touch
 
 ## Plaatjes, emoji en pictogrammen
 
-- **Pictogram:** kies je een actie zoals microfoon, volume, afspelen of een programma, dan zet de app er bij het opslaan vanzelf een passend pictogram op. Bij een programma is dat zijn eigen icoon (Firefox, Spotify, ...), bij een website een wereldbol en bij een map een mapje. Uitzetten kan met het vinkje in het tegelvenster, en de knop **Pictogram** zet hem later alsnog.
-- **Eigen plaatje of emoji:** vervangt het pictogram. Transparante delen worden zwart. Een foto wordt vierkant bijgesneden; een logo met transparante achtergrond past er in zijn geheel op.
-- **Kleur:** een tegel zonder plaatje toont zijn naam op een gekleurd vlak. Kies in het tegelvenster een kleur uit de rij, een eigen kleur via **Eigen…**, of **Standaard**. Op een lichte kleur wordt de tekst vanzelf donker. De kleur staat op de streamdeck en gaat mee in de lokale kopie (firmware 12 of nieuwer).
-- **Rode streep = gedempt:** een tegel voor "Microfoon dempen" of "Geluid aan/uit" krijgt een rode streep zolang de microfoon of het geluid van die computer uit staat. Dat werkt ook als je dempt met het toetsenbord, via de taakbalk of in een ander programma: de app kijkt elke seconde. De streep werkt alleen als de app op die computer draait. Op Windows heb je daarvoor `pycaw` nodig; de gebouwde app heeft dat al aan boord.
+- **Pictogram:** kies je een actie zoals microfoon, volume, afspelen of een programma, dan zet de app er bij het opslaan vanzelf een passend pictogram op. Bij een programma is dat zijn eigen icoon (Firefox, Spotify, ...), bij een website een wereldbol en bij een map een mapje. Uitzetten kan met het vinkje "Add a matching icon when saving" in het tegelvenster, en de knop **Icon** zet hem later alsnog.
+- **Eigen plaatje of emoji:** via **Choose image…** of **Emoji…**; vervangt het pictogram. Het tegelvenster toont links een voorbeeld van de tegel, en pas bij **Save** gaat alles naar de streamdeck. **Remove** haalt het plaatje weg. Transparante delen worden zwart. Een foto wordt vierkant bijgesneden; een logo met transparante achtergrond past er in zijn geheel op.
+- **Kleur:** een tegel zonder plaatje toont zijn naam op een gekleurd vlak. Kies in het tegelvenster een kleur uit de rij, een eigen kleur via **Custom…**, of **Default**. Op een lichte kleur wordt de tekst vanzelf donker. De kleur staat op de streamdeck en gaat mee in de lokale kopie (firmware 12 of nieuwer).
+- **Rode streep = gedempt:** een tegel voor "Mute microphone" of "Mute speakers" krijgt een rode streep zolang de microfoon of het geluid van die computer uit staat. Dat werkt ook als je dempt met het toetsenbord, via de taakbalk of in een ander programma: de app kijkt elke seconde. De streep werkt alleen als de app op die computer draait. Op Windows heb je daarvoor `pycaw` nodig; de gebouwde app heeft dat al aan boord.
 
 ## Strook onder de tegels
 
@@ -53,7 +55,7 @@ Zet je hem weer uit, of hangt de streamdeck aan een computer zonder app, dan gaa
 - macOS: alleen Spotify. Bij de eerste keer vraagt macOS toestemming om Spotify te bedienen.
 - De hoes wordt één keer per nummer opgehaald en komt alleen in het werkgeheugen van de streamdeck.
 
-**Instellen…** (naast het vinkje): kies welke microfoon en welke speakers de strook volgt, of "Niets" (minstens één). "Standaard" volgt je systeeminstelling. Hier zet je ook "wat er nu speelt" aan of uit.
+**Settings…** (naast de schakelaar "Strip below the tiles"): kies welke microfoon en welke speakers de strook volgt, of "None" (minstens één). "Default" volgt je systeeminstelling. Hier zet je ook "wat er nu speelt" aan of uit.
 
 **Verbruik:** zonder streamdeck 0%. Speelt er niets, dan ook bijna niets (gemeten 0,03%). Tijdens het afspelen kost het meten op Linux ongeveer 0,8% van één kern. Er gaat alleen iets naar de streamdeck als een pictogram van kleur wisselt, het volume verandert of er een ander nummer begint. Op macOS gaat het via CoreAudio binnen de app zelf, zonder hulpprogramma's. De hulpprocessen (`pactl`, `parec`, `dbus-monitor`) stoppen altijd mee met de app, ook als die crasht.
 
@@ -97,7 +99,7 @@ Elke computer bewaart zijn eigen tegels ook lokaal, in de map `tegels` naast het
 - **Eerste keer:** heeft een computer nog geen lokale kopie, dan neemt de app de tegels over van het eerste deck waar ze al op staan. Hij leest dan ook de plaatjes terug; daarvoor is firmware 9 nodig.
 - **Leeg deck:** een leeg deck wordt nooit overgenomen. Anders zou de app daarna een ander deck leegmaken.
 - **Wijzigen:** wat je in de app aan je eigen tegels verandert, komt op het deck en in de lokale kopie.
-- **Andere computer bewerken:** pas je via "Tegels van" de tegels van een andere computer aan, dan verandert alleen het deck. Heeft die computer zelf de app, dan zet die bij het verbinden zijn eigen kopie terug. Pas ze dus liever op die computer zelf aan.
+- **Andere computer bewerken:** pas je via "Tiles of" de tegels van een andere computer aan, dan verandert alleen het deck. Heeft die computer zelf de app, dan zet die bij het verbinden zijn eigen kopie terug. Pas ze dus liever op die computer zelf aan.
 - **Standaard:** die set staat alleen op het deck zelf en hoort bij geen enkele computer.
 
 ### Profielen op het deck
@@ -105,8 +107,8 @@ Elke computer bewaart zijn eigen tegels ook lokaal, in de map `tegels` naast het
 - **Standaard**: de set voor computers zonder app. De streamdeck toont hem ook direct na het omschakelen van de KVM, tot de app op de nieuwe computer zich meldt (meestal 1 à 2 seconden).
 - **Nieuwe computer**: de eerste keer dat de app zich meldt, krijgt die computer een kopie van Standaard. Daarna pas je hem los van de rest aan.
 - **Plek**: er is ruimte voor 5 computers plus Standaard. Een zesde computer gebruikt Standaard; de app meldt dat. Ook met alle plaatjes gevuld (48 stuks van 112×112, ongeveer 1,8 MB) past alles in de 3,4 MB opslag.
-- **Andere sets bewerken**: kies bij "Tegels van" in de app Standaard of een andere computer. De streamdeck toont die tegels zolang het venster open is.
-- **Oude computer opruimen**: kies hem bij "Tegels van" en klik **Verwijderen**.
+- **Andere sets bewerken**: kies bij "Tiles of" in de app Default (Standaard) of een andere computer. De streamdeck toont die tegels zolang het venster open is.
+- **Oude computer opruimen**: kies hem bij "Tiles of" en klik **Remove**.
 - **Herkenning**: de streamdeck herkent een computer aan een vaste ID die de app bij de eerste start maakt (opgeslagen in `instellingen.json`). Een andere computernaam of een verhuisde app-map maakt dus niet uit.
 
 ## De app installeren
@@ -142,7 +144,7 @@ Het zet ook starten bij inloggen aan.
 
 ### Gebruik
 
-Sluit je het venster, dan draait de app op de achtergrond door. Je haalt het venster terug door de app opnieuw te starten, via het menu, het Startmenu of het Dock. Helemaal stoppen doe je met **Afsluiten**.
+Sluit je het venster, dan draait de app op de achtergrond door. Je haalt het venster terug door de app opnieuw te starten, via het menu, het Startmenu of het Dock. Helemaal stoppen doe je met **Quit**.
 
 Bijwerken gaat daarna met de knop **Updates** in de app (zie hieronder).
 
@@ -171,7 +173,7 @@ Nog een paar dingen per besturingssysteem:
 Klik in de app op **Updates**. De app kijkt in de nieuwste release op GitHub en werkt bij wat je aanvinkt:
 
 - **App:** de nieuwe versie wordt naast de huidige uitgepakt. Daarna sluit de app af, wisselt hij de mappen om en start hij de nieuwe versie. Dat werkt alleen voor de geïnstalleerde app. Draai je hem vanuit de broncode, gebruik dan `git pull`.
-- **Firmware:** de streamdeck die nu verbonden is, gaat naar zijn flashmodus. De app zet de nieuwe firmware erop en de streamdeck start opnieuw op. Dat duurt ongeveer 25 seconden; haal hem in die tijd niet los. Tegels, plaatjes en kalibratie blijven staan. Met "opnieuw flashen" kun je ook dezelfde versie er nog een keer op zetten, bijvoorbeeld bij een tweede deck.
+- **Firmware:** de streamdeck die nu verbonden is, gaat naar zijn flashmodus. De app zet de nieuwe firmware erop en de streamdeck start opnieuw op. Dat duurt ongeveer 25 seconden; haal hem in die tijd niet los. Tegels, plaatjes en kalibratie blijven staan. Met "flash again" kun je ook dezelfde versie er nog een keer op zetten, bijvoorbeeld bij een tweede deck.
 
 **Nieuwe versie uitbrengen:**
 
@@ -217,12 +219,13 @@ Geheugen is ongeveer 40 MB.
 
 Het raster stel je in met `TILE_KOLOMMEN` en `TILE_RIJEN` in `src/config.h` (nu 4×2). De tegels zijn altijd vierkant en zo groot als op het scherm past. De app neemt het raster vanzelf over. Na een wijziging schaalt de streamdeck bij de eerste start alle bestaande vierkante plaatjes om naar de nieuwe maat; opnieuw uploaden hoeft niet.
 
-Huidige firmwareversie: 12.
+Huidige firmwareversie: 13.
 
 - **Sinds 9:** de firmware kan plaatjes teruglezen (`IMGR`) en geeft controlesommen van alle plaatjes (`IMGH`). Zo ziet de app snel of een deck klopt met zijn lokale kopie. Met firmware 8 werkt de app ook, maar overnemen van zo'n deck kan dan niet.
 - **Sinds 10:** de app meldt wanneer hij aan het laden is en wanneer alles erop staat (`LICHT:0` / `LICHT:1`).
 - **Sinds 11:** tijdens het laden draait een laadanimatie. De tegels worden in het geheugen opgebouwd en verschijnen in één keer.
 - **Sinds 12:** per tegel een eigen kleur (`TKLEUR:<i>:<rrggbb|->`, `TKLEUREN`). De standaardkleuren zijn rustiger en gelijk aan die in de app.
+- **Sinds 13:** teksten op het scherm in het Engels ("Music", kalibratie).
 
 PlatformIO, board `esp32-s3-devkitc-1`. Flash via de UART-poort (de CH343-poort op het devboard):
 ```

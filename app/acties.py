@@ -65,14 +65,14 @@ def voer_uit(actie, opslagmap=None):
     a = actie.strip()
     if a.lower() == "mic":
         gedempt = wissel_microfoon(opslagmap)
-        return "microfoon gedempt" if gedempt else "microfoon aan"
+        return "microphone muted" if gedempt else "microphone on"
     if a.lower().startswith("open:"):
         doel = a[5:].strip()
         if not doel:
-            raise ActieFout("open: zonder programma of adres")
+            raise ActieFout("open: without an app or address")
         open_doel(doel)
-        return f"geopend: {doel}"
-    raise ActieFout(f"onbekende app-actie: {actie!r}")
+        return f"opened: {doel}"
+    raise ActieFout(f"unknown app action: {actie!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -174,8 +174,8 @@ def _mic_mac(opslagmap):
     r = _draai(["osascript", "-e", "input volume of (get volume settings)"])
     huidig = r.stdout.strip()
     if r.returncode != 0 or not huidig.isdigit():
-        raise ActieFout("macOS geeft geen microfoonvolume (heeft dit invoerapparaat "
-                        "geen volumeregeling?).")
+        raise ActieFout("macOS reports no microphone volume (does this input device "
+                        "have no volume control?).")
     if int(huidig) > 0:
         try:
             with open(bewaar, "w") as f:
@@ -215,7 +215,7 @@ def _mic_windows_pycaw():
         pass
     apparaat = AudioUtilities.GetMicrophone()
     if apparaat is None:
-        raise ActieFout("Geen microfoon gevonden.")
+        raise ActieFout("No microphone found.")
     # Nieuwere pycaw geeft een wrapper met .EndpointVolume, oudere een IMMDevice.
     volume = getattr(apparaat, "EndpointVolume", None)
     if volume is None:
@@ -285,7 +285,7 @@ def _mic_windows_powershell():
                 "-EncodedCommand", gecodeerd], timeout=20)
     uit = r.stdout.strip().splitlines()
     if r.returncode != 0 or not uit or uit[-1].strip() not in ("True", "False"):
-        raise ActieFout(f"Microfoon dempen via PowerShell mislukt: {(r.stderr or r.stdout).strip()[:300]}")
+        raise ActieFout(f"Muting the microphone via PowerShell failed: {(r.stderr or r.stdout).strip()[:300]}")
     return uit[-1].strip() == "True"
 
 
@@ -489,8 +489,8 @@ def _open_windows(doel, pad):
     r = subprocess.run(f'start "" {doel}', shell=True, capture_output=True, text=True,
                        creationflags=_WIN_GEEN_VENSTER)
     if r.returncode != 0:
-        raise ActieFout(f"'{doel}' niet gevonden. Gebruik het volledige pad naar het "
-                        "programma (knop 'Bladeren…').")
+        raise ActieFout(f"'{doel}' not found. Use the full path to the program "
+                        "(button 'Browse…').")
 
 
 def _open_mac(doel, pad):
@@ -508,7 +508,7 @@ def _open_mac(doel, pad):
     if delen and shutil.which(delen[0]):
         _start(delen)
         return
-    raise ActieFout(f"Geen app of programma '{doel}' gevonden.")
+    raise ActieFout(f"No app or program '{doel}' found.")
 
 
 def _open_linux(doel, pad):
@@ -531,7 +531,7 @@ def _open_linux(doel, pad):
     if desktop:
         _start_desktop(desktop)
         return
-    raise ActieFout(f"Geen programma '{doel}' gevonden (niet in PATH en niet in het menu).")
+    raise ActieFout(f"No program '{doel}' found (not in PATH and not in the app menu).")
 
 
 def _desktop_mappen():
@@ -605,7 +605,7 @@ def _start_desktop(pad):
     info = _lees_desktop(pad)
     exec_regel = info.get("Exec", "") if info is not None else ""
     if not exec_regel:
-        raise ActieFout(f"{pad} heeft geen Exec-regel.")
+        raise ActieFout(f"{pad} has no Exec line.")
     # Veldcodes (%u, %F, ...) weghalen; %% is een letterlijk procentteken.
     delen = [d for d in shlex.split(exec_regel) if not re.fullmatch(r"%[fFuUdDnNickvm]", d)]
     _start([d.replace("%%", "%") for d in delen])

@@ -41,9 +41,9 @@ def heeft_pillow():
     return _pil() is not None
 
 
-GEEN_PILLOW = ("Hiervoor is Pillow nodig. Installeer het met:\n"
+GEEN_PILLOW = ("This needs Pillow. Install it with:\n"
                "  pip install pillow\n"
-               "(PNG-plaatjes werken ook zonder Pillow.)")
+               "(PNG images also work without Pillow.)")
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ def maak_tegelbgr(pad, doel_breedte, doel_hoogte):
                 im = ImageOps.exif_transpose(im)      # telefoonfoto's rechtop
                 rgb, transparant = _op_zwart(im)
         except (OSError, ValueError) as e:
-            raise BeeldFout(f"Kan {os.path.basename(pad)} niet lezen: {e}")
+            raise BeeldFout(f"Cannot read {os.path.basename(pad)}: {e}")
         tegel = _schaal_pil(rgb, doel_breedte, doel_hoogte, passend=transparant)
         return _naar_bgr(tegel.tobytes())
 
@@ -140,7 +140,7 @@ def maak_tegelbgr(pad, doel_breedte, doel_hoogte):
     try:
         rgb, bre, hg = decode_png(data)
     except PngFout as e:
-        raise BeeldFout(f"PNG kan niet gelezen worden: {e}")
+        raise BeeldFout(f"Cannot read the PNG: {e}")
     return _naar_bgr(_schaal_zonder_pillow(rgb, bre, hg, doel_breedte, doel_hoogte))
 
 
@@ -184,8 +184,8 @@ def _laad_emoji_lettertype():
                 return f
             except OSError:
                 continue
-    raise BeeldFout("Geen kleuren-emojilettertype gevonden. Linux: installeer "
-                    "'fonts-noto-color-emoji' (Debian/Ubuntu) of 'noto-fonts-emoji'.")
+    raise BeeldFout("No color emoji font found. On Linux, install "
+                    "'fonts-noto-color-emoji' (Debian/Ubuntu) or 'noto-fonts-emoji'.")
 
 
 def normaliseer_emoji(tekst):
@@ -204,11 +204,11 @@ def maak_emoji_beeld(tekst, grootte, vulling=0.78):
     from PIL import ImageDraw
     tekst = normaliseer_emoji(tekst)
     if not tekst:
-        raise BeeldFout("Geen emoji ingevuld.")
+        raise BeeldFout("No emoji entered.")
     font = _laad_emoji_lettertype()
     l, t, r, b = font.getbbox(tekst)
     if r <= l or b <= t:
-        raise BeeldFout("Dit teken kan niet getekend worden.")
+        raise BeeldFout("This character cannot be drawn.")
     marge = 16
     doek = Image.new("RGBA", (r - l + 2 * marge, b - t + 2 * marge), (0, 0, 0, 0))
     # Wit als vulkleur: een lettertype zonder kleur geeft zo nog steeds een
@@ -217,7 +217,7 @@ def maak_emoji_beeld(tekst, grootte, vulling=0.78):
                               fill=(255, 255, 255, 255), embedded_color=True)
     vak = doek.getbbox()
     if not vak:
-        raise BeeldFout("Dit teken staat niet in het emojilettertype.")
+        raise BeeldFout("This character is not in the emoji font.")
     emoji = doek.crop(vak)
     lanczos = getattr(Image, "Resampling", Image).LANCZOS
     schaal = grootte * vulling / max(emoji.width, emoji.height)

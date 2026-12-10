@@ -33,7 +33,7 @@ Compression=lzma2/max
 SolidCompression=yes
 
 [Languages]
-Name: "nl"; MessagesFile: "compiler:Languages\Dutch.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [InstallDelete]
 ; Oude bibliotheken van een vorige versie niet laten staan.
@@ -45,7 +45,7 @@ Source: "..\bouw\dist\StreamDeck\*"; DestDir: "{app}"; Flags: recursesubdirs cre
 [Run]
 ; Startmenu en starten bij inloggen: dat regelt de app zelf (net als bouw_app.py).
 Filename: "{app}\StreamDeck.exe"; Parameters: "--installeer"; Flags: runhidden waituntilterminated
-Filename: "{app}\StreamDeck.exe"; Description: "StreamDeck nu starten"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\StreamDeck.exe"; Description: "Start StreamDeck now"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
 Filename: "{app}\StreamDeck.exe"; Parameters: "--deinstalleer"; Flags: runhidden waituntilterminated; RunOnceId: "Deinstalleer"

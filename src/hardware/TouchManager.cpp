@@ -13,7 +13,7 @@ void TouchManager::kalibreerScherm() {
   _lcd->setTextColor(TFT_BLACK, TFT_WHITE);
   _lcd->setTextSize(2);
   _lcd->setTextDatum(textdatum_t::middle_center);
-  _lcd->drawString("Tik op de hoekjes", _lcd->width() / 2, _lcd->height() / 2);
+  _lcd->drawString("Tap the corners", _lcd->width() / 2, _lcd->height() / 2);
 
   while (_lcd->getTouch(&x, &y)) delay(10);
   delay(300);

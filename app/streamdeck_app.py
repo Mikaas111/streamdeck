@@ -89,15 +89,15 @@ def is_licht(kleur):
 
 # (code voor de firmware, keuzetekst, kort label op de tegel)
 MEDIA = [
-    ("volup", "Volume harder", "Volume +"),
-    ("voldown", "Volume zachter", "Volume -"),
-    ("mute", "Geluid aan/uit (speakers)", "Geluid"),
-    ("playpause", "Afspelen / pauzeren", "Play/pauze"),
-    ("next", "Volgend nummer", "Volgende"),
-    ("prev", "Vorig nummer", "Vorige"),
-    ("stop", "Stoppen", "Stop"),
-    ("ff", "Vooruitspoelen", "Spoel >>"),
-    ("rew", "Terugspoelen", "Spoel <<"),
+    ("volup", "Volume up", "Volume +"),
+    ("voldown", "Volume down", "Volume -"),
+    ("mute", "Mute speakers", "Mute"),
+    ("playpause", "Play / pause", "Play/Pause"),
+    ("next", "Next track", "Next"),
+    ("prev", "Previous track", "Previous"),
+    ("stop", "Stop", "Stop"),
+    ("ff", "Fast forward", "Forward"),
+    ("rew", "Rewind", "Rewind"),
 ]
 # Tegels met een aan/uit-status: de streamdeck tekent een rode streep als het
 # geluid of de microfoon van deze computer gedempt is.
@@ -106,11 +106,11 @@ MEDIA_ALIASSEN = {"play": "playpause", "pause": "playpause", "previous": "prev"}
 MEDIA_CODES = {code for code, _, _ in MEDIA}
 
 SOORTEN = [
-    ("geen", "Niets"),
-    ("toetsen", "Toetscombinatie"),
-    ("media", "Volume / muziek"),
-    ("mic", "Microfoon dempen"),
-    ("open", "Programma of website openen"),
+    ("geen", "Nothing"),
+    ("toetsen", "Keyboard shortcut"),
+    ("media", "Volume / media"),
+    ("mic", "Mute microphone"),
+    ("open", "Open an app or website"),
 ]
 
 SNELLE_EMOJI = ("🎤 🔇 🔊 🔉 🔈 ⏯️ ⏭️ ⏮️ 🎵 🎧 "
@@ -154,7 +154,7 @@ def beschrijf(actie):
     if soort == "media":
         return next(kort for code, _, kort in MEDIA if code == waarde)
     if soort == "mic":
-        return "Microfoon"
+        return "Microphone"
     if soort == "open":
         return "Open " + _programmanaam(waarde)
     return waarde
@@ -262,7 +262,7 @@ class AutoVerbinder:
                     oud, self.link = self.link, None
                     oud.sluit()
                     self.bij_verbroken()
-                self._status("Streamdeck wordt bijgewerkt…")
+                self._status("Updating the streamdeck…")
                 self._wek.wait(0.5)
                 self._wek.clear()
                 vorige_afdruk = object()     # na het hervatten meteen zoeken
@@ -301,7 +301,7 @@ class AutoVerbinder:
         self._laatste_poging_mislukt = False
         poorten = vind_poorten()
         if not poorten:
-            self._status("Wachten op de streamdeck…")
+            self._status("Waiting for the streamdeck…")
             return False
         link, fout = None, None
         for poort in poorten:
@@ -330,7 +330,7 @@ class AutoVerbinder:
         if link:
             link.sluit()
         self._laatste_poging_mislukt = True
-        self._status(f"Streamdeck gevonden, maar verbinden lukt niet: {fout}")
+        self._status(f"Streamdeck found, but could not connect: {fout}")
         return False
 
 
@@ -557,6 +557,7 @@ class App(tk.Tk):
 
         self._pas_thema_toe()
         self._bouw_venster()
+        self._toon_lokale_tegels()
 
         self.protocol("WM_DELETE_WINDOW", self.verberg)
         if sys.platform == "darwin":
@@ -705,7 +706,7 @@ class App(tk.Tk):
         except tk.TclError:
             pass
         ttk.Label(kop, text="StreamDeck", style="Titel.TLabel").pack(side=tk.LEFT)
-        self.verbindingslabel = ttk.Label(kop, text="○  Wachten op de streamdeck…",
+        self.verbindingslabel = ttk.Label(kop, text="○  Not connected",
                                           style="Wachten.TLabel", foreground=self.KLEUR_LET)
         self.verbindingslabel.pack(side=tk.RIGHT)
 
@@ -713,7 +714,7 @@ class App(tk.Tk):
         rij = ttk.Frame(hoofd)
         rij.pack(fill=tk.X, pady=(16, 8))
         self._profielrij = rij
-        ttk.Label(rij, text="Tegels van", style="Zacht.TLabel", foreground=self.KLEUR_ZACHT).pack(side=tk.LEFT, padx=(0, 10))
+        ttk.Label(rij, text="Tiles of", style="Zacht.TLabel", foreground=self.KLEUR_ZACHT).pack(side=tk.LEFT, padx=(0, 10))
         self.profiel_var = tk.StringVar()
         # Smal beginnen en meegroeien: het voorbeeld bepaalt de vensterbreedte.
         self.profiel_keuze = ttk.Combobox(rij, textvariable=self.profiel_var, state="disabled",
@@ -731,7 +732,7 @@ class App(tk.Tk):
         self.canvas = tk.Canvas(hoofd, width=breedte, height=sh + 2 * self.RAND,
                                 bg=self.KLEUR_ACHTERGROND, highlightthickness=0)
         self.canvas.pack(pady=(4, 0))
-        self.HINT = "Klik op een tegel om hem in te stellen."
+        self.HINT = "Click a tile to set it up."
         self.hint = ttk.Label(hoofd, text=self.HINT, style="Klein.TLabel", foreground=self.KLEUR_ZACHT)
         self.hint.pack(pady=(8, 14))
 
@@ -741,24 +742,24 @@ class App(tk.Tk):
         kaart.columnconfigure(0, weight=1)
         schakelaar = self._stijl("Switch.TCheckbutton", "TCheckbutton")
         self.autostart_var = tk.BooleanVar(value=self._autostart_nu())
-        ttk.Checkbutton(kaart, text="Starten bij inloggen", variable=self.autostart_var,
+        ttk.Checkbutton(kaart, text="Start at login", variable=self.autostart_var,
                         command=self._wissel_autostart, style=schakelaar).grid(
             row=0, column=0, sticky=tk.W, pady=5)
         self.niveau_var = tk.BooleanVar(value=bool(self.instellingen.get("niveaubalk")))
         kan, _ = niveau.ondersteund()
-        ttk.Checkbutton(kaart, text="Strook onder de tegels",
+        ttk.Checkbutton(kaart, text="Strip below the tiles",
                         variable=self.niveau_var, command=self._wissel_niveaubalk,
                         style=schakelaar, state=tk.NORMAL if kan else tk.DISABLED).grid(
             row=1, column=0, sticky=tk.W, pady=5)
-        ttk.Button(kaart, text="Instellen…", command=self._niveaubalk_instellen,
+        ttk.Button(kaart, text="Settings…", command=self._niveaubalk_instellen,
                    state=tk.NORMAL if kan else tk.DISABLED).grid(row=1, column=1, sticky=tk.E)
 
         # Knoppen
         voet = ttk.Frame(hoofd)
         voet.pack(fill=tk.X, pady=(14, 0))
-        ttk.Button(voet, text="Kalibreren", command=self.kalibreer).pack(side=tk.LEFT)
+        ttk.Button(voet, text="Calibrate", command=self.kalibreer).pack(side=tk.LEFT)
         ttk.Button(voet, text="Updates", command=self.updates).pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Button(voet, text="Afsluiten", command=self.afsluiten).pack(side=tk.RIGHT)
+        ttk.Button(voet, text="Quit", command=self.afsluiten).pack(side=tk.RIGHT)
         self.statusLabel = ttk.Label(hoofd, text="", style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=breedte,
                                      justify=tk.LEFT)
         self.statusLabel.pack(fill=tk.X, pady=(12, 0))
@@ -769,10 +770,11 @@ class App(tk.Tk):
                                 foreground=self.KLEUR_FOUT if fout else self.KLEUR_ZACHT)
 
     def _zet_verbindingsstatus(self, tekst, verbonden):
-        if verbonden:
-            tekst = "Verbonden"                # de poortnaam zegt de gebruiker niets
-        self.verbindingslabel.config(text=("●  " if verbonden else "○  ") + tekst,
+        """Header: just connected or not. Details (waiting, errors) go to the status line."""
+        self.verbindingslabel.config(text="●  Connected" if verbonden else "○  Not connected",
                                      foreground=self.KLEUR_GOED if verbonden else self.KLEUR_LET)
+        if not verbonden and tekst:
+            self._status(tekst, fout="could not" in tekst)
 
     # ------------------------------------------------------ tonen/verbergen --
     def toon(self):
@@ -789,16 +791,16 @@ class App(tk.Tk):
     def verberg(self):
         if not self.instellingen.get("verberg_uitleg_gezien"):
             if sys.platform == "darwin":
-                weer = "klik op het app-icoon in het Dock"
+                weer = "click the app icon in the Dock"
             elif os.name == "nt":
-                weer = "start 'StreamDeck' opnieuw vanuit het Startmenu"
+                weer = "start 'StreamDeck' again from the Start menu"
             else:
-                weer = "start 'StreamDeck' opnieuw vanuit het menu"
+                weer = "start 'StreamDeck' again from the app menu"
             messagebox.showinfo(
-                "StreamDeck draait door",
-                "De app blijft op de achtergrond draaien, zodat microfoon- en "
-                f"programmategels blijven werken.\n\nVenster terug: {weer}.\n"
-                "Helemaal stoppen: knop 'Afsluiten'.", parent=self)
+                "StreamDeck keeps running",
+                "The app keeps running in the background so microphone and app tiles "
+                f"keep working.\n\nTo get the window back: {weer}.\n"
+                "To stop it completely: click 'Quit'.", parent=self)
             self.instellingen["verberg_uitleg_gezien"] = True
             self._bewaar_instellingen()
         if self._editor is not None and self._editor.winfo_exists():
@@ -915,20 +917,20 @@ class App(tk.Tk):
         if gewenst and verbonden and self._meter is None:
             kan, reden = niveau.ondersteund()
             if not kan:
-                self._status(f"Strook: {reden}", fout=True)
+                self._status(f"Strip: {reden}", fout=True)
                 return
             if link.versie < 7:
-                self._status("Strook: de firmware op de streamdeck is te oud.", fout=True)
+                self._status("Strip: the firmware on the streamdeck is too old.", fout=True)
                 return
             banden = self._niveau_banden()
             soorten = ("M" if banden[0] else "-") + ("S" if banden[1] else "-")
             try:
                 hoesmaat = link.zet_balk(True, soorten)
             except Exception as e:
-                self._fout("Strook", e)
+                self._fout("Strip", e)
                 return
             if hoesmaat is None:
-                self._status("Strook: er is geen ruimte op het scherm (raster vult alles).",
+                self._status("Strip: there is no room on the screen (the tiles fill it).",
                              fout=True)
                 return
             self._hoesmaat = hoesmaat
@@ -940,8 +942,8 @@ class App(tk.Tk):
             self.balk_actief = True
             self.teken_tegels()
             if melden:
-                self._status("Strook aan: microfoon en speakers worden rood bij activiteit; "
-                             "naast de speaker de volumestand, en wat er nu speelt.")
+                self._status("Strip on: microphone and speakers turn red when active, with "
+                             "the volume and what is playing next to them.")
         elif (not gewenst or not verbonden) and self._meter is not None:
             self._stop_niveaubalk()
             if verbonden and not gewenst:
@@ -950,7 +952,7 @@ class App(tk.Tk):
                 except Exception as e:
                     log.debug("strook uitzetten mislukt: %s", e)
             if melden:
-                self._status("Strook uit.")
+                self._status("Strip off.")
         if not (gewenst and verbonden) and self.balk_actief:
             self.balk_actief = False
             self.teken_tegels()
@@ -1006,15 +1008,15 @@ class App(tk.Tk):
         """Kies welke microfoon en welke speakers de strook volgt (of niets)."""
         apparaten = niveau.lijst_apparaten()
         mac = acties.os_naam() == "mac"
-        d, f = self._nieuw_venster("Strook instellen")
+        d, f = self._nieuw_venster("Strip settings")
         keuzes = []
         for rij, (sleutel, soort, label, standaard) in enumerate((
-                ("strook_mic", "mic", "Microfoon:", niveau.STANDAARD_MIC),
-                ("strook_spk", "spk", "Speakers:", niveau.STANDAARD_SPK))):
+                ("strook_mic", "mic", "Microphone", niveau.STANDAARD_MIC),
+                ("strook_spk", "spk", "Speakers", niveau.STANDAARD_SPK))):
             opties = [(a_id, naam) for a_id, naam, s in apparaten if s == soort]
             if mac:
                 opties = [o for o in opties if o[0] == standaard]
-            teksten = ["Niets"] + [naam for _, naam in opties]
+            teksten = ["None"] + [naam for _, naam in opties]
             huidig = self.instellingen.get(sleutel, {"id": standaard})
             index = 0
             if huidig:
@@ -1026,15 +1028,15 @@ class App(tk.Tk):
                 row=rij, column=1, sticky=tk.EW, padx=(6, 0), pady=4)
             keuzes.append((sleutel, var, teksten, opties))
         hoes_var = tk.BooleanVar(value=self.instellingen.get("albumhoes", True))
-        ttk.Checkbutton(f, text="Toon wat er nu speelt (titel, artiest en albumhoes)",
+        ttk.Checkbutton(f, text="Show what is playing (title, artist and album art)",
                         variable=hoes_var).grid(row=2, column=0, columnspan=2, sticky=tk.W,
                                                 pady=(8, 0))
         if mac:
-            uitleg = ("Op macOS worden de pictogrammen rood als het apparaat in gebruik is. "
-                      "Titel en hoes werken met Spotify.")
+            uitleg = ("On macOS the icons turn red while the device is in use. Title and "
+                      "album art work with Spotify.")
         else:
-            uitleg = ("Kies minstens één. Een pictogram wordt rood als er geluid is (praten, "
-                      "muziek). 'Standaard' volgt vanzelf je systeeminstelling.")
+            uitleg = ("Choose at least one. An icon turns red when there is sound (talking, "
+                      "music). 'Default' follows your system setting.")
         ttk.Label(f, text=uitleg, style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=420, justify=tk.LEFT).grid(
             row=3, column=0, columnspan=2, sticky=tk.W, pady=(10, 12))
 
@@ -1044,7 +1046,7 @@ class App(tk.Tk):
                 k = teksten.index(var.get())
                 gekozen.append((sleutel, None if k == 0 else {"id": opties[k - 1][0]}))
             if not any(w for _, w in gekozen):
-                messagebox.showerror("Strook", "Kies minstens een microfoon of speakers.", parent=d)
+                messagebox.showerror("Strip", "Choose a microphone or speakers.", parent=d)
                 return
             for sleutel, waarde in gekozen:
                 self.instellingen[sleutel] = waarde
@@ -1052,12 +1054,12 @@ class App(tk.Tk):
             self._bewaar_instellingen()
             d.destroy()
             self._pas_niveaubalk_toe(opnieuw=True)
-            self._status("Strook-instellingen opgeslagen.")
+            self._status("Strip settings saved.")
 
         knoppen = ttk.Frame(f)
         knoppen.grid(row=4, column=0, columnspan=2, sticky=tk.E)
-        ttk.Button(knoppen, text="Annuleren", command=d.destroy).pack(side=tk.RIGHT)
-        ttk.Button(knoppen, text="Opslaan", command=opslaan,
+        ttk.Button(knoppen, text="Cancel", command=d.destroy).pack(side=tk.RIGHT)
+        ttk.Button(knoppen, text="Save", command=opslaan,
                    style=self._stijl("Accent.TButton", "TButton")).pack(side=tk.RIGHT, padx=(0, 8))
 
     # ------------------------------------------------------------ autostart --
@@ -1080,9 +1082,9 @@ class App(tk.Tk):
             systeem.zet_autostart(aan, SCRIPT)
         except Exception as e:
             self.autostart_var.set(not aan)
-            messagebox.showerror("Starten bij inloggen", f"Instellen mislukt: {e}", parent=self)
+            messagebox.showerror("Start at login", f"Could not change this: {e}", parent=self)
             return
-        self._status("Start voortaan bij inloggen." if aan else "Start niet meer bij inloggen.")
+        self._status("Starts at login from now on." if aan else "No longer starts at login.")
 
     def eerste_start(self):
         """Eerste keer op deze computer: starten bij inloggen aanzetten en een
@@ -1095,8 +1097,8 @@ class App(tk.Tk):
                 log.warning("autostart aanzetten mislukt: %s", e)
             self.instellingen["eerste_start_gedaan"] = True
             self._bewaar_instellingen()
-            self._status("De app start voortaan automatisch bij inloggen "
-                         "(uitzetten kan met het vinkje rechtsboven).")
+            self._status("The app now starts automatically at login (you can turn this "
+                         "off below).")
         elif self._autostart_nu():
             try:
                 systeem.zet_autostart(True, SCRIPT)
@@ -1124,7 +1126,7 @@ class App(tk.Tk):
         self.verbinding = link
         self._licht = LichtAan(link) if link.versie >= FIRMWARE_LICHT else None
         self.eigen_profiel = self.bewerkt_profiel = getattr(link, "profiel", 0)
-        self._zet_verbindingsstatus(f"Verbonden ({link.poort})", True)
+        self._zet_verbindingsstatus("Connected", True)
         self._pas_niveaubalk_toe()
         self._ververs_profielen()
         self.HERLAAD_DATA()
@@ -1136,17 +1138,17 @@ class App(tk.Tk):
             self._licht.gedaan("ui")
         status = getattr(link, "profiel_status", "")
         if status == "NIEUW":
-            self._status(f"Deze computer ({self.computer_naam}) heeft nu een eigen set tegels, "
-                         "gekopieerd van Standaard.")
+            self._status(f"This computer ({self.computer_naam}) now has its own set of tiles, "
+                         "copied from Default.")
         elif status == "VOL":
-            self._status("Er zijn al 5 computers met een eigen set tegels; deze computer gebruikt "
-                         "Standaard. Verwijder een oude computer via 'Tegels van'.", fout=True)
+            self._status("There are already 5 computers with their own tiles, so this computer "
+                         "uses Default. Remove an old computer under 'Tiles of'.", fout=True)
         melding = getattr(link, "sync_melding", None)
         if melding:
             self._status(melding)
         if link.versie < 2:
-            self._status("De firmware op de streamdeck is oud: volume-, muziek-, microfoon- en "
-                         "programmategels werken pas na het flashen van de nieuwe firmware.",
+            self._status("The firmware on the streamdeck is old: volume, media, microphone and "
+                         "app tiles only work after updating it.",
                          fout=True)
 
     def _verbroken(self):
@@ -1158,14 +1160,15 @@ class App(tk.Tk):
         self.profiel_var.set("")
         self.profiel_weg_knop.config(state=tk.DISABLED)
         self.profiel_uitleg.config(text="")
-        self._zet_verbindingsstatus("Niet verbonden — wachten op de streamdeck…", False)
+        self._zet_verbindingsstatus("Waiting for the streamdeck…", False)
+        self._toon_lokale_tegels()
 
     def _fout(self, titel, e, ouder=None):
         """Weggevallen verbinding: alleen melden, de app verbindt vanzelf opnieuw.
         Andere fouten: melding (als het venster zichtbaar is)."""
         if isinstance(e, VerbindingWeg) or (self.verbinding and self.verbinding.weg):
-            self._status("De verbinding met de streamdeck viel weg; de app verbindt "
-                         "vanzelf opnieuw zodra hij terug is.", fout=True)
+            self._status("The connection to the streamdeck was lost; the app reconnects "
+                         "as soon as it is back.", fout=True)
             return
         log.warning("%s: %s", titel, e)
         self._status(f"{titel}: {e}", fout=True)
@@ -1175,22 +1178,22 @@ class App(tk.Tk):
     # ------------------------------------------------------------ profielen --
     def _profielnaam(self, nummer, naam):
         if nummer == self.eigen_profiel and nummer != 0:
-            return f"Deze computer ({naam})"
+            return f"This computer ({naam})"
         if nummer == 0:
             if self.eigen_profiel == 0:
-                return "Standaard (deze computer en computers zonder app)"
-            return "Standaard (computers zonder app)"
-        return f"{naam} (andere computer)"
+                return "Default (this computer and computers without the app)"
+            return "Default (computers without the app)"
+        return f"{naam} (other computer)"
 
     def _ververs_profielen(self):
         if not self.verbinding or self.verbinding.versie < 3:
             self.profiel_keuze.config(values=[], state="disabled")
-            self.profiel_var.set("Standaard" if self.verbinding else "")
+            self.profiel_var.set("Default" if self.verbinding else "")
             return
         try:
             lijst = self.verbinding.profielen()
         except Exception as e:
-            self._fout("Profielen laden mislukt", e)
+            self._fout("Could not load the computers", e)
             return
         # Eigen computer bovenaan, dan Standaard, dan de andere computers.
         lijst.sort(key=lambda p: (p[0] != self.eigen_profiel, p[0] != 0, p[0]))
@@ -1213,9 +1216,9 @@ class App(tk.Tk):
         if anders:
             naam = next((w for n, w in self._profielen if n == self.bewerkt_profiel), "")
             self.profiel_uitleg.config(
-                text=f"Je bewerkt nu: {naam}. De streamdeck toont die tegels zolang dit "
-                     "venster open is. Heeft die computer zelf de app, dan zet die bij het "
-                     "verbinden zijn eigen tegels terug.")
+                text=f"You are editing: {naam}. The streamdeck shows these tiles while this "
+                     "window is open. If that computer has the app itself, it puts its own "
+                     "tiles back when it connects.")
             self.profiel_uitleg.pack(after=self._profielrij, fill=tk.X, pady=(0, 8))
         else:
             self.profiel_uitleg.config(text="")
@@ -1226,13 +1229,13 @@ class App(tk.Tk):
         if nummer is None or not self.verbinding or nummer == self.bewerkt_profiel:
             return
         if self.upload_bezig:
-            messagebox.showinfo("Even wachten", "Er loopt nog een upload.", parent=self)
+            messagebox.showinfo("Please wait", "An upload is still running.", parent=self)
             self.profiel_var.set(next(w for n, w in self._profielen if n == self.bewerkt_profiel))
             return
         try:
             self.verbinding.kies_profiel(nummer)
         except Exception as e:
-            self._fout("Wisselen mislukt", e)
+            self._fout("Could not switch", e)
             return
         self.bewerkt_profiel = nummer
         if self._editor is not None and self._editor.winfo_exists():
@@ -1254,23 +1257,23 @@ class App(tk.Tk):
         nummer = self.bewerkt_profiel
         if not self.verbinding or nummer in (0, self.eigen_profiel):
             return
-        naam = next((w for n, w in self._profielen if n == nummer), "deze computer")
+        naam = next((w for n, w in self._profielen if n == nummer), "this computer")
         if not messagebox.askyesno(
-                "Computer verwijderen",
-                f"De tegels en plaatjes van {naam} van de streamdeck verwijderen?\n\n"
-                "Start die computer de app later weer, dan krijgt hij opnieuw een kopie "
-                "van Standaard.", parent=self):
+                "Remove computer",
+                f"Remove the tiles and images of {naam} from the streamdeck?\n\n"
+                "If that computer starts the app again later, it gets a fresh copy of "
+                "Default.", parent=self):
             return
         try:
             self.verbinding.verwijder_profiel(nummer)
             self.verbinding.kies_profiel(self.eigen_profiel)
         except Exception as e:
-            self._fout("Verwijderen mislukt", e)
+            self._fout("Could not remove", e)
             return
         self.bewerkt_profiel = self.eigen_profiel
         self._ververs_profielen()
         self.HERLAAD_DATA()
-        self._status(f"{naam} verwijderd.")
+        self._status(f"{naam} removed.")
 
     def _bewaar_lokaal(self, wijziging):
         """Een wijziging aan de eigen tegels ook in de lokale kopie zetten
@@ -1287,7 +1290,7 @@ class App(tk.Tk):
                 self.opslag.neem_over(self.verbinding, self.aantal)
         except Exception as e:
             log.warning("lokaal bewaren mislukt: %s", e)
-            self._status(f"Op de streamdeck gezet, maar lokaal bewaren mislukt: {e}", fout=True)
+            self._status(f"Saved on the streamdeck, but not on this computer: {e}", fout=True)
 
     def HERLAAD_DATA(self):
         if not self.verbinding or self.upload_bezig:
@@ -1314,7 +1317,19 @@ class App(tk.Tk):
             self.teken_tegels()
             self.bewaker.reset()
         except Exception as e:
-            self._fout("Tegels laden mislukt", e)
+            self._fout("Could not load the tiles", e)
+
+    def _toon_lokale_tegels(self):
+        """Without a streamdeck: show this computer's own tiles from the local copy."""
+        if self.opslag is None or not self.opslag.bestaat:
+            return
+        tb = self.geometrie[2]
+        for i in range(self.aantal):
+            self.tegels[i] = self.opslag.tegel(i)
+            self.beelden_aan[i] = i in self.opslag.beelden
+            self.beeld_data[i] = self.opslag.beeld(i, tb) if self.beelden_aan[i] else None
+            self.kleuren[i] = self.opslag.kleur(i)
+        self.teken_tegels()
 
     def _laad_voorbeeldplaatjes(self, maat):
         """Plaatjes voor het voorbeeld: van de eigen tegels uit de lokale kopie
@@ -1335,10 +1350,10 @@ class App(tk.Tk):
     def _actie_klaar(self, tegel, actie, tekst, fout):
         self.bewaker.nu()                    # bijv. microfoon net gedempt: streep meteen goed
         if fout is None:
-            self._status(f"Tegel {tegel + 1}: {tekst}")
+            self._status(f"Tile {tegel + 1}: {tekst}")
             return
-        self._status(f"Tegel {tegel + 1}: {fout}", fout=True)
-        systeem.toon_melding("StreamDeck", f"Tegel {tegel + 1}: {fout}")
+        self._status(f"Tile {tegel + 1}: {fout}", fout=True)
+        systeem.toon_melding("StreamDeck", f"Tile {tegel + 1}: {fout}")
 
     # ------------------------------------------------------------- updates --
     def updates(self):
@@ -1353,21 +1368,21 @@ class App(tk.Tk):
 
         ttk.Label(f, text="Updates", style="Titel.TLabel").grid(row=0, column=0, columnspan=2,
                                                               sticky=tk.W, pady=(0, 10))
-        for rij, tekst in ((1, "App op deze computer"), (2, "Firmware van de streamdeck"),
-                           (3, "Nieuwste versie")):
+        for rij, tekst in ((1, "App on this computer"), (2, "Streamdeck firmware"),
+                           (3, "Latest version")):
             ttk.Label(f, text=tekst, style="Zacht.TLabel", foreground=self.KLEUR_ZACHT).grid(row=rij, column=0, sticky=tk.W,
                                                                 pady=2, padx=(0, 16))
-        ttk.Label(f, text=f"versie {versie.APP_VERSIE}").grid(row=1, column=1, sticky=tk.W)
+        ttk.Label(f, text=f"version {versie.APP_VERSIE}").grid(row=1, column=1, sticky=tk.W)
         fw_label = ttk.Label(f)
         fw_label.grid(row=2, column=1, sticky=tk.W)
-        nieuw_label = ttk.Label(f, text="zoeken…")
+        nieuw_label = ttk.Label(f, text="checking…")
         nieuw_label.grid(row=3, column=1, sticky=tk.W)
 
         app_var = tk.BooleanVar(value=False)
         fw_var = tk.BooleanVar(value=False)
-        app_vink = ttk.Checkbutton(f, text="App bijwerken", variable=app_var, state=tk.DISABLED)
+        app_vink = ttk.Checkbutton(f, text="Update the app", variable=app_var, state=tk.DISABLED)
         app_vink.grid(row=4, column=0, columnspan=2, sticky=tk.W, pady=(14, 0))
-        fw_vink = ttk.Checkbutton(f, text="Firmware van de streamdeck bijwerken",
+        fw_vink = ttk.Checkbutton(f, text="Update the streamdeck firmware",
                                   variable=fw_var, state=tk.DISABLED)
         fw_vink.grid(row=5, column=0, columnspan=2, sticky=tk.W, pady=(4, 0))
 
@@ -1375,10 +1390,10 @@ class App(tk.Tk):
         voortgang.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(12, 0))
         knoppen = ttk.Frame(f)
         knoppen.grid(row=7, column=0, columnspan=2, sticky=tk.EW, pady=(16, 0))
-        zoek_knop = ttk.Button(knoppen, text="Opnieuw zoeken")
+        zoek_knop = ttk.Button(knoppen, text="Check again")
         zoek_knop.pack(side=tk.LEFT)
-        ttk.Button(knoppen, text="Sluiten", command=d.destroy).pack(side=tk.RIGHT)
-        werk_knop = ttk.Button(knoppen, text="Bijwerken", state=tk.DISABLED,
+        ttk.Button(knoppen, text="Close", command=d.destroy).pack(side=tk.RIGHT)
+        werk_knop = ttk.Button(knoppen, text="Update", state=tk.DISABLED,
                                style=self._stijl("Accent.TButton", "TButton"))
         werk_knop.pack(side=tk.RIGHT, padx=(0, 8))
         gevonden = {}
@@ -1397,7 +1412,7 @@ class App(tk.Tk):
 
         def ververs_firmware():
             link = self.verbinding
-            zet(fw_label, f"versie {link.versie}" if link else "niet verbonden")
+            zet(fw_label, f"version {link.versie}" if link else "not connected")
 
         def token():
             return None                       # openbare repo: geen aanmelding nodig
@@ -1410,36 +1425,36 @@ class App(tk.Tk):
             link = self.verbinding
             heeft_app = bijwerken.app_asset_naam() in rel["assets"]
             if not bijwerken.kan_app_bijwerken():
-                app_vink.config(text="App bijwerken (alleen de geïnstalleerde app; zo, vanuit "
-                                     "de broncode: git pull)", state=tk.DISABLED)
+                app_vink.config(text="Update the app (only the installed app; from source: "
+                                     "git pull)", state=tk.DISABLED)
                 app_var.set(False)
             elif not heeft_app:
-                app_vink.config(text="App bijwerken (niet in deze release voor dit systeem)",
+                app_vink.config(text="Update the app (not in this release for this system)",
                                 state=tk.DISABLED)
                 app_var.set(False)
             else:
                 nieuwer = rel["app"] > versie.APP_VERSIE
-                app_vink.config(text="App bijwerken" + ("" if nieuwer else " (opnieuw installeren)"),
+                app_vink.config(text="Update the app" + ("" if nieuwer else " (reinstall)"),
                                 state=tk.NORMAL)
                 app_var.set(nieuwer)
             if link is None or bijwerken.ASSET_FIRMWARE not in rel["assets"]:
-                fw_vink.config(text="Firmware bijwerken (sluit de streamdeck aan)",
+                fw_vink.config(text="Update the firmware (connect the streamdeck)",
                                state=tk.DISABLED)
                 fw_var.set(False)
             else:
                 nieuwer = rel["firmware"] > link.versie
-                fw_vink.config(text="Firmware van de streamdeck bijwerken"
-                                    + ("" if nieuwer else " (opnieuw flashen)"), state=tk.NORMAL)
+                fw_vink.config(text="Update the streamdeck firmware"
+                                    + ("" if nieuwer else " (flash again)"), state=tk.NORMAL)
                 fw_var.set(nieuwer)
             werk_knop_bij()
             if app_var.get() or fw_var.get():
-                zet(voortgang, "Er is een nieuwe versie. Klik op Bijwerken.")
+                zet(voortgang, "A new version is available. Click Update.")
             else:
-                zet(voortgang, "Alles is bijgewerkt.")
+                zet(voortgang, "Everything is up to date.")
 
         def zoek():
             zoek_knop.config(state=tk.DISABLED)
-            zet(voortgang, "Zoeken op GitHub…")
+            zet(voortgang, "Checking GitHub…")
             t = token()
 
             def draai():
@@ -1458,8 +1473,8 @@ class App(tk.Tk):
             if not gevonden or not (app_var.get() or fw_var.get()):
                 return
             if fw_var.get() and (self.verbinding is None or self.upload_bezig):
-                messagebox.showinfo("Bijwerken", "De streamdeck is niet verbonden, of er loopt "
-                                    "nog een upload.", parent=d)
+                messagebox.showinfo("Update", "The streamdeck is not connected, or an upload "
+                                    "is still running.", parent=d)
                 return
             for knop in (zoek_knop, werk_knop, app_vink, fw_vink):
                 knop.config(state=tk.DISABLED)
@@ -1495,20 +1510,20 @@ class App(tk.Tk):
                     pad = bijwerken.download(
                         rel["assets"][bijwerken.ASSET_FIRMWARE], token,
                         os.path.join(werkmap, "firmware.bin"),
-                        lambda pct: stap(f"Firmware downloaden… {pct}%"))
+                        lambda pct: stap(f"Downloading firmware… {pct}%"))
                     link = self.verbinding
                     if link is None:
-                        raise bijwerken.UpdateFout("De streamdeck is niet meer verbonden.")
+                        raise bijwerken.UpdateFout("The streamdeck is no longer connected.")
                     poort = link.poort
-                    stap("Firmware flashen: niet loskoppelen…")
+                    stap("Flashing firmware, do not unplug…")
                     self.verbinder.pauzeer()
                     try:
                         bootpoort = bijwerken.flash_firmware(
-                            poort, pad, lambda pct: stap(f"Firmware flashen: niet loskoppelen… "
+                            poort, pad, lambda pct: stap(f"Flashing firmware, do not unplug… "
                                                          f"{pct}%"))
                     finally:
                         self.verbinder.hervat()
-                    stap("Wachten tot de streamdeck opnieuw opstart…")
+                    stap("Waiting for the streamdeck to restart…")
                     if not wacht_op_firmware(rel["firmware"], 20):
                         log.info("streamdeck niet terug na flashen; herstart via de bootloader")
                         self.verbinder.pauzeer()
@@ -1520,19 +1535,19 @@ class App(tk.Tk):
                             self.verbinder.hervat()
                         if not wacht_op_firmware(rel["firmware"], 20):
                             raise bijwerken.UpdateFout(
-                                "De firmware staat erop, maar de streamdeck meldt zich niet. "
-                                "Haal hem even los en steek hem weer in.")
+                                "The firmware is installed, but the streamdeck does not "
+                                "respond. Unplug it and plug it back in.")
                     log.info("firmware bijgewerkt naar %s", rel["firmware"])
                     self.op_ui(na_firmware)
-                    stap(f"Firmware {rel['firmware']} staat op de streamdeck.")
+                    stap(f"Firmware {rel['firmware']} is on the streamdeck.")
                 if app:
                     naam = bijwerken.app_asset_naam()
                     archief = bijwerken.download(
                         rel["assets"][naam], token, os.path.join(werkmap, naam),
-                        lambda pct: stap(f"App downloaden… {pct}%"))
-                    stap("App uitpakken…")
+                        lambda pct: stap(f"Downloading the app… {pct}%"))
+                    stap("Unpacking the app…")
                     nieuw = bijwerken.pak_uit(archief)
-                    stap("App wordt opnieuw gestart…")
+                    stap("Restarting the app…")
                     log.info("app bijwerken naar %s", rel["app"])
 
                     def omwisselen():
@@ -1541,7 +1556,7 @@ class App(tk.Tk):
                     self.op_ui(omwisselen)
             except Exception as e:
                 log.warning("bijwerken mislukt: %s", e)
-                stap(f"Bijwerken mislukt: {e}", fout=True)
+                stap(f"Update failed: {e}", fout=True)
             finally:
                 import shutil
                 shutil.rmtree(werkmap, ignore_errors=True)
@@ -1551,19 +1566,19 @@ class App(tk.Tk):
 
     def kalibreer(self):
         if not self.verbinding:
-            messagebox.showinfo("Niet verbonden", "De streamdeck hangt niet aan deze computer.",
-                                parent=self)
+            messagebox.showinfo("Not connected", "The streamdeck is not connected to this "
+                                                 "computer.", parent=self)
             return
         if self.upload_bezig:
-            messagebox.showinfo("Even wachten", "Er loopt nog een upload.", parent=self)
+            messagebox.showinfo("Please wait", "An upload is still running.", parent=self)
             return
         try:
             self.verbinding.kalibreer()
         except Exception as e:
-            self._fout("Kalibreren mislukt", e)
+            self._fout("Could not calibrate", e)
             return
-        messagebox.showinfo("Kalibratie", "De streamdeck toont nu het kalibratiescherm.\n"
-                                          "Tik op de gemarkeerde punten.", parent=self)
+        messagebox.showinfo("Calibration", "The streamdeck now shows the calibration "
+                                           "screen.\nTap the marked points.", parent=self)
 
     # -------------------------------------------------------------- tegels --
     @property
@@ -1591,18 +1606,10 @@ class App(tk.Tk):
         return c.create_polygon(punten, smooth=True, **kw)
 
     def _tegel_foto(self, i, maat):
-        """Plaatje van tegel i voor het voorbeeld, of None."""
-        data = self.beeld_data[i] if i < len(self.beeld_data) else None
-        if not data or len(data) != maat * maat * 3 or not heeft_pillow():
-            return None
-        try:
-            from PIL import Image, ImageTk
-            b, g, r = Image.frombytes("RGB", (maat, maat), bytes(data)).split()   # BGR
-            foto = ImageTk.PhotoImage(Image.merge("RGB", (r, g, b)), master=self)
-        except Exception as e:
-            log.debug("voorbeeldplaatje %s: %s", i, e)
-            return None
-        self._fotos.append(foto)
+        """Image of tile i for the preview, or None."""
+        foto = self._foto_van(self.beeld_data[i] if i < len(self.beeld_data) else None, maat)
+        if foto is not None:
+            self._fotos.append(foto)
         return foto
 
     def tegelkleur(self, i):
@@ -1616,8 +1623,8 @@ class App(tk.Tk):
         c.config(cursor="hand2" if aan else "")
         if aan:
             label, actie = self.tegels[i]
-            wat = beschrijf(actie) or "nog niets ingesteld"
-            self.hint.config(text=f"Tegel {i + 1}: {wat}")
+            wat = beschrijf(actie) or "nothing set up yet"
+            self.hint.config(text=f"Tile {i + 1}: {wat}")
         else:
             self.hint.config(text=self.HINT)
 
@@ -1653,13 +1660,7 @@ class App(tk.Tk):
                        fill="#0d0f13", outline="#2c323c", width=1)
         c.create_rectangle(R, R, R + sb, R + sh, fill="#000000", outline="")
 
-        def past(tekst, letter, breedte):
-            """Tekst inkorten (met …) tot hij in `breedte` pixels past."""
-            if letter.measure(tekst) <= breedte:
-                return tekst
-            while tekst and letter.measure(tekst + "…") > breedte:
-                tekst = tekst[:-1]
-            return tekst + "…"
+        past = self._past
 
         for i in range(self.aantal):
             x, y = self._tegel_pos(i)
@@ -1677,7 +1678,7 @@ class App(tk.Tk):
                               fill="#111111" if is_licht(kleur) else "white",
                               font=self._f_tegel, tags=(tag,))
                 if self.beelden_aan[i]:      # plaatje dat (nog) niet te tonen is
-                    c.create_text(x + tb / 2, y + th - 14, text="plaatje", fill=self.KLEUR_ZACHT,
+                    c.create_text(x + tb / 2, y + th - 14, text="image", fill=self.KLEUR_ZACHT,
                                   font=self._f_artiest, tags=(tag,))
             c.create_rectangle(x - 3, y - 3, x + tb + 3, y + th + 3, outline="", width=2,
                                tags=(tag, f"rand{i}"))
@@ -1701,9 +1702,9 @@ class App(tk.Tk):
             c.create_text(x, midden, text="60%", anchor=tk.W, fill="#cfd6e4", font=self._f_vol)
             x += self._f_vol.measure("100%") + 14
             ruimte = x_rechts - hoes - 10 - x
-            c.create_text(x, midden - 10, text=past("Titel van het nummer", self._f_titel, ruimte),
+            c.create_text(x, midden - 10, text=past("Song title", self._f_titel, ruimte),
                           anchor=tk.W, fill="#cfd6e4", font=self._f_titel)
-            c.create_text(x, midden + 11, text=past("Artiest", self._f_artiest, ruimte),
+            c.create_text(x, midden + 11, text=past("Artist", self._f_artiest, ruimte),
                           anchor=tk.W, fill="#7a8190", font=self._f_artiest)
             c.create_rectangle(x_rechts - hoes, sy, x_rechts, sy + hoes, fill="#22252b",
                                outline="")
@@ -1712,48 +1713,94 @@ class App(tk.Tk):
 
     # ----------------------------------------------------------- instellen --
     def bewerk_tegel(self, i):
+        """Tile editor. Name, action, image and color are all previewed here
+        and only sent to the streamdeck on Save."""
         if not self.verbinding:
-            messagebox.showinfo("Niet verbonden",
-                                "De streamdeck hangt niet aan deze computer (of de KVM staat "
-                                "op een andere computer).", parent=self)
+            messagebox.showinfo("Not connected",
+                                "The streamdeck is not connected to this computer (or the KVM "
+                                "is switched to another computer).", parent=self)
             return
         if self._editor is not None and self._editor.winfo_exists():
             self._editor.destroy()
 
-        venster, frame = self._nieuw_venster(f"Tegel {i + 1} instellen")
+        venster, frame = self._nieuw_venster(f"Tile {i + 1}")
         self._editor = venster
-        frame.columnconfigure(1, weight=1)
+        tb = self.geometrie[2]
 
         label, actie = self.tegels[i]
         soort, waarde = soort_van(actie)
+        kan_kleur = self.verbinding.versie >= tegelopslag.FIRMWARE_KLEUR
+        # What the tile will look like (changed by the controls below).
+        beeld = {"aan": self.beelden_aan[i],
+                 "bgr": self.beeld_data[i] if i < len(self.beeld_data) else None,
+                 "veranderd": False}
+        gekozen_kleur = {"waarde": self.kleuren[i] if i < len(self.kleuren) else None}
 
-        ttk.Label(frame, text="Naam").grid(row=0, column=0, sticky=tk.W, padx=(0, 12))
+        # --- Top: preview on the left, name and action on the right
+        boven = ttk.Frame(frame)
+        boven.grid(row=0, column=0, columnspan=2, sticky=tk.EW)
+        boven.columnconfigure(1, weight=1)
+        voorbeeld = tk.Canvas(boven, width=tb, height=tb, bg="#000000", highlightthickness=1,
+                              highlightbackground="#2c323c")
+        voorbeeld.grid(row=0, column=0, rowspan=3, sticky=tk.NW, padx=(0, 16))
+        velden = ttk.Frame(boven)
+        velden.grid(row=0, column=1, sticky=tk.NSEW)
+        velden.columnconfigure(1, weight=1)
+
+        ttk.Label(velden, text="Name").grid(row=0, column=0, sticky=tk.W, padx=(0, 12))
         label_var = tk.StringVar(value=label)
-        ttk.Entry(frame, textvariable=label_var, width=34).grid(row=0, column=1, sticky=tk.EW,
-                                                                pady=4)
-
-        ttk.Label(frame, text="Actie").grid(row=1, column=0, sticky=tk.W, padx=(0, 12))
+        ttk.Entry(velden, textvariable=label_var, width=30).grid(row=0, column=1, sticky=tk.EW,
+                                                                 pady=4)
+        ttk.Label(velden, text="Action").grid(row=1, column=0, sticky=tk.W, padx=(0, 12))
         soort_namen = [naam for _, naam in SOORTEN]
         soort_var = tk.StringVar(value=dict(SOORTEN)[soort])
-        ttk.Combobox(frame, textvariable=soort_var, values=soort_namen, state="readonly",
-                     width=32).grid(row=1, column=1, sticky=tk.EW, pady=4)
+        ttk.Combobox(velden, textvariable=soort_var, values=soort_namen, state="readonly",
+                     width=28).grid(row=1, column=1, sticky=tk.EW, pady=4)
 
-        # Standaard een pictogram zetten, behalve als de tegel al een eigen plaatje heeft.
+        # Add an icon on save by default, unless the tile already has an image.
         pictogram_var = tk.BooleanVar(value=not self.beelden_aan[i])
         toets_var = tk.StringVar(value=waarde if soort == "toetsen" else "")
         media_var = tk.StringVar(value=next((n for c, n, _ in MEDIA if c == waarde), MEDIA[0][1]))
         open_var = tk.StringVar(value=waarde if soort == "open" else "")
 
-        detail = ttk.Frame(frame)
-        detail.grid(row=2, column=0, columnspan=2, sticky=tk.EW, pady=(4, 8))
+        detail = ttk.Frame(velden)
+        detail.grid(row=2, column=0, columnspan=2, sticky=tk.EW, pady=(4, 0))
         detail.columnconfigure(0, weight=1)
+
+        def teken_voorbeeld(*_):
+            c = voorbeeld
+            c.delete("all")
+            if beeld["aan"]:
+                foto = self._foto_van(beeld["bgr"], tb)
+                if foto is not None:
+                    c._foto = foto                          # Tk forgets unreferenced images
+                    c.create_image(0, 0, image=foto, anchor=tk.NW)
+                    return
+                c.create_rectangle(0, 0, tb, tb, fill="#15181d", outline="")
+                c.create_text(tb / 2, tb / 2, text="image", fill=self.KLEUR_ZACHT,
+                              font=self._f_artiest)
+                return
+            k = gekozen_kleur["waarde"]
+            kleur = f"#{k:06x}" if k is not None else TEGEL_KLEUREN[i % len(TEGEL_KLEUREN)]
+            c.create_rectangle(0, 0, tb, tb, fill=kleur, outline="")
+            tekst = label_var.get().replace(":", " ").strip() or str(i + 1)
+            c.create_text(tb / 2, tb / 2, text=self._past(tekst, self._f_tegel, tb - 10),
+                          fill="#111111" if is_licht(kleur) else "white", font=self._f_tegel)
+
+        def zet_beeld(bgr):
+            beeld.update(aan=bgr is not None, bgr=bgr, veranderd=True)
+            if bgr is not None:
+                pictogram_var.set(False)            # the chosen image wins
+            werk_beeldrij_bij()
+            teken_voorbeeld()
 
         def gekozen_soort():
             return next(code for code, naam in SOORTEN if naam == soort_var.get())
 
         def uitleg(tekst, rij):
-            ttk.Label(detail, text=tekst, style="Klein.TLabel", foreground=self.KLEUR_ZACHT, justify=tk.LEFT,
-                      wraplength=520).grid(row=rij, column=0, columnspan=2, sticky=tk.W, pady=(6, 0))
+            ttk.Label(detail, text=tekst, style="Klein.TLabel", foreground=self.KLEUR_ZACHT,
+                      justify=tk.LEFT, wraplength=400).grid(row=rij, column=0, columnspan=2,
+                                                            sticky=tk.W, pady=(6, 0))
 
         def bouw_detail(*_):
             for kind in detail.winfo_children():
@@ -1762,27 +1809,25 @@ class App(tk.Tk):
             if s == "toetsen":
                 ttk.Entry(detail, textvariable=toets_var).grid(row=0, column=0, columnspan=2,
                                                                sticky=tk.EW)
-                uitleg("Bijvoorbeeld ctrl+c, alt+tab of f5. 'mod' is Ctrl op Windows en "
-                       "Linux en Cmd op een Mac, dus mod+c kopieert overal.", 1)
+                uitleg("For example ctrl+c, alt+tab or f5. 'mod' is Ctrl on Windows and "
+                       "Linux and Cmd on a Mac, so mod+c copies everywhere.", 1)
             elif s == "media":
                 ttk.Combobox(detail, textvariable=media_var, values=[n for _, n, _ in MEDIA],
                              state="readonly").grid(row=0, column=0, columnspan=2, sticky=tk.EW)
-                uitleg("Werkt ook zonder deze app. Het volume blijft veranderen zolang je "
-                       "de tegel vasthoudt.", 1)
+                uitleg("Works without this app too. Volume keeps changing while you hold "
+                       "the tile.", 1)
             elif s == "mic":
-                uitleg("Dempt de microfoon van deze computer. Een rode streep laat zien "
-                       "dat hij uit staat.", 0)
+                uitleg("Mutes the microphone of this computer. A red line shows when it "
+                       "is muted.", 0)
             elif s == "open":
                 ttk.Entry(detail, textvariable=open_var).grid(row=0, column=0, sticky=tk.EW)
-                ttk.Button(detail, text="Bladeren…",
+                ttk.Button(detail, text="Browse…",
                            command=lambda: self._kies_programma(open_var, venster)).grid(
                     row=0, column=1, padx=(4, 0))
-                uitleg("Een programma, map of website, bijvoorbeeld spotify of "
+                uitleg("An app, folder or website, for example spotify or "
                        "https://youtube.com.", 1)
             proberen_knop.config(state=tk.NORMAL if s in ("mic", "open") else tk.DISABLED)
-            met_pictogram = s in ("media", "mic", "open") and pictogrammen is not None
-            pictogram_vink.config(state=tk.NORMAL if met_pictogram else tk.DISABLED)
-            pictogram_knop.config(state=tk.NORMAL if met_pictogram else tk.DISABLED)
+            werk_beeldrij_bij()
 
         def bouw_actie():
             s = gekozen_soort()
@@ -1791,7 +1836,7 @@ class App(tk.Tk):
             if s == "toetsen":
                 tekst = toets_var.get().strip()
                 if not tekst:
-                    raise ValueError("Vul een toetscombinatie in, bijv. ctrl+c.")
+                    raise ValueError("Enter a key combination, for example ctrl+c.")
                 return tekst
             if s == "media":
                 return next(c for c, n, _ in MEDIA if n == media_var.get())
@@ -1799,7 +1844,7 @@ class App(tk.Tk):
                 return "mic"
             doel = open_var.get().strip()
             if not doel:
-                raise ValueError("Vul een programma, map of website in.")
+                raise ValueError("Enter an app, folder or website.")
             return "open:" + doel
 
         def label_suggestie(nieuwe_actie):
@@ -1807,23 +1852,124 @@ class App(tk.Tk):
             if s == "media":
                 return next(kort for c, _, kort in MEDIA if c == w)
             if s == "mic":
-                return "Microfoon"
+                return "Microphone"
             if s == "open":
                 return _programmanaam(w)
             return w
 
+        # --- Image
+        ttk.Label(frame, text="Image").grid(row=1, column=0, sticky=tk.NW, padx=(0, 12),
+                                            pady=(16, 0))
+        beeldrij = ttk.Frame(frame)
+        beeldrij.grid(row=1, column=1, sticky=tk.W, pady=(14, 0))
+
+        def kies_plaatje():
+            bgr = self._lees_plaatje(venster)
+            if bgr is not None:
+                zet_beeld(bgr)
+
+        def kies_pictogram():
+            try:
+                nieuwe_actie = bouw_actie()
+            except ValueError as e:
+                messagebox.showerror("Icon", str(e), parent=venster)
+                return
+            bgr = self._maak_pictogram(nieuwe_actie, venster)
+            if bgr is not None:
+                zet_beeld(bgr)
+
+        ttk.Button(beeldrij, text="Choose image…", command=kies_plaatje).pack(side=tk.LEFT)
+        ttk.Button(beeldrij, text="Emoji…",
+                   command=lambda: self.kies_emoji(i, venster, zet_beeld)).pack(
+            side=tk.LEFT, padx=(6, 0))
+        pictogram_knop = ttk.Button(beeldrij, text="Icon", command=kies_pictogram)
+        pictogram_knop.pack(side=tk.LEFT, padx=(6, 0))
+        wis_knop = ttk.Button(beeldrij, text="Remove", command=lambda: zet_beeld(None))
+        wis_knop.pack(side=tk.LEFT, padx=(6, 0))
+        beeld_uitleg = ttk.Label(frame, style="Klein.TLabel", foreground=self.KLEUR_ZACHT)
+        beeld_uitleg.grid(row=2, column=1, sticky=tk.W, pady=(4, 0))
+        pictogram_vink = ttk.Checkbutton(frame, variable=pictogram_var,
+                                         text="Add a matching icon when saving")
+
+        def werk_beeldrij_bij():
+            met_pictogram = (gekozen_soort() in ("media", "mic", "open")
+                             and pictogrammen is not None)
+            pictogram_knop.config(state=tk.NORMAL if met_pictogram else tk.DISABLED)
+            wis_knop.config(state=tk.NORMAL if beeld["aan"] else tk.DISABLED)
+            beeld_uitleg.config(text="The image replaces the name and color." if beeld["aan"]
+                                else "No image: the tile shows its name on the color below.")
+            if met_pictogram and not beeld["aan"]:
+                pictogram_vink.grid(row=3, column=1, sticky=tk.W, pady=(6, 0))
+            else:
+                pictogram_vink.grid_remove()
+
+        # --- Color
+        ttk.Label(frame, text="Color").grid(row=4, column=0, sticky=tk.NW, padx=(0, 12),
+                                            pady=(16, 0))
+        kleurrij = ttk.Frame(frame)
+        kleurrij.grid(row=4, column=1, sticky=tk.W, pady=(16, 0))
+        stalen = ttk.Frame(kleurrij)
+        stalen.grid(row=0, column=0, sticky=tk.W)
+        kleur_uitleg = ttk.Label(kleurrij, style="Klein.TLabel", foreground=self.KLEUR_ZACHT)
+        kleur_uitleg.grid(row=1, column=0, sticky=tk.W, pady=(4, 0))
+        staal_lijst = []
+
+        def toon_keuze():
+            k = gekozen_kleur["waarde"]
+            for staal, hexwaarde in staal_lijst:
+                gekozen = k is not None and int(hexwaarde[1:], 16) == k
+                staal.config(highlightbackground=self.KLEUR_TEKST if gekozen
+                             else self.KLEUR_ACHTERGROND)
+            if not kan_kleur:
+                kleur_uitleg.config(text="Update the firmware (Updates) to choose a color.")
+            elif k is None:
+                kleur_uitleg.config(text="Default color")
+            else:
+                kleur_uitleg.config(text=f"#{k:06X}")
+            teken_voorbeeld()
+
+        def kies(k):
+            if kan_kleur:
+                gekozen_kleur["waarde"] = k
+                toon_keuze()
+
+        def eigen_kleur():
+            from tkinter import colorchooser
+            k = gekozen_kleur["waarde"]
+            begin = f"#{k:06x}" if k is not None else TEGEL_KLEUREN[i % len(TEGEL_KLEUREN)]
+            _, hexwaarde = colorchooser.askcolor(color=begin, parent=venster,
+                                                 title=f"Color of tile {i + 1}")
+            if hexwaarde:
+                kies(int(hexwaarde[1:], 16))
+
+        for k, hexwaarde in enumerate(KLEURKEUZE):
+            staal = tk.Frame(stalen, width=22, height=22, bg=hexwaarde, highlightthickness=2,
+                             highlightbackground=self.KLEUR_ACHTERGROND,
+                             cursor="hand2" if kan_kleur else "")
+            staal.grid(row=0, column=k, padx=(0, 4))
+            staal.bind("<Button-1>", lambda e, h=hexwaarde: kies(int(h[1:], 16)))
+            staal_lijst.append((staal, hexwaarde))
+        ttk.Button(stalen, text="Custom…", command=eigen_kleur,
+                   state=tk.NORMAL if kan_kleur else tk.DISABLED).grid(
+            row=0, column=len(KLEURKEUZE), padx=(6, 4))
+        ttk.Button(stalen, text="Default", command=lambda: kies(None),
+                   state=tk.NORMAL if kan_kleur else tk.DISABLED).grid(
+            row=0, column=len(KLEURKEUZE) + 1)
+
+        # --- Buttons
         def opslaan():
             if not self.verbinding:
-                messagebox.showinfo("Niet verbonden", "De streamdeck hangt niet aan deze computer.",
+                messagebox.showinfo("Not connected",
+                                    "The streamdeck is not connected to this computer.",
                                     parent=venster)
                 return
             if self.upload_bezig:
-                messagebox.showinfo("Even wachten", "Er loopt nog een upload.", parent=venster)
+                messagebox.showinfo("Please wait", "An upload is still running.", parent=venster)
                 return
             try:
                 nieuwe_actie = bouw_actie()
             except ValueError as e:
-                messagebox.showerror("Opslaan", str(e), parent=venster)
+                messagebox.showerror("Save", str(e), parent=venster)
                 return
             nieuw_label = label_var.get().replace(":", " ").strip()
             if not nieuw_label and nieuwe_actie:
@@ -1836,217 +1982,168 @@ class App(tk.Tk):
                 if kleur_anders:
                     self.verbinding.zet_tegelkleur(i, nieuwe_kleur)
             except ValueError as e:
-                messagebox.showerror("Opslaan mislukt", str(e), parent=venster)
+                messagebox.showerror("Could not save", str(e), parent=venster)
                 return
             except Exception as e:
-                self._fout("Opslaan mislukt", e, venster)
+                self._fout("Could not save", e, venster)
                 return
-            # Pas ná "OK SET" van de firmware lokaal bijwerken.
+            # Only update locally after the firmware answered "OK SET".
             self.tegels[i] = (nieuw_label, nieuwe_actie)
             self._bewaar_lokaal(lambda o: o.zet_tegel(i, nieuw_label, nieuwe_actie))
             if kleur_anders:
                 self.kleuren[i] = nieuwe_kleur
                 self._bewaar_lokaal(lambda o: o.zet_kleur(i, nieuwe_kleur))
             self.teken_tegels()
-            self._status(f"Tegel {i + 1} opgeslagen.")
+            self._status(f"Tile {i + 1} saved.")
             self.bewaker.reset()
             venster.destroy()
-            if (pictogram_var.get() and pictogrammen is not None
+            # The image last: an upload takes a moment and runs in the background.
+            if beeld["veranderd"]:
+                if beeld["aan"] and beeld["bgr"] is not None:
+                    self._upload(i, beeld["bgr"], "image")
+                elif not beeld["aan"] and self.beelden_aan[i]:
+                    self.wis_beeld(i)
+            elif (pictogram_var.get() and not beeld["aan"] and pictogrammen is not None
                     and gekozen_soort() in ("media", "mic", "open")):
-                self._upload_pictogram(i, nieuwe_actie)
-
-        def pictogram_nu():
-            try:
-                nieuwe_actie = bouw_actie()
-            except ValueError as e:
-                messagebox.showerror("Pictogram", str(e), parent=venster)
-                return
-            self._upload_pictogram(i, nieuwe_actie, venster)
+                bgr = self._maak_pictogram(nieuwe_actie, None, stil=True)
+                if bgr is not None:
+                    self._upload(i, bgr, "icon")
 
         def proberen():
             try:
                 nieuwe_actie = bouw_actie()
             except ValueError as e:
-                messagebox.showerror("Proberen", str(e), parent=venster)
+                messagebox.showerror("Test", str(e), parent=venster)
                 return
-            self._status(f"Tegel {i + 1}: proberen…")
+            self._status(f"Tile {i + 1}: testing…")
             self.uitvoerder.voeg_toe(i, nieuwe_actie)
 
-        beeld = ttk.LabelFrame(frame, text="Plaatje op de tegel", padding=8)
-        beeld.grid(row=3, column=0, columnspan=2, sticky=tk.EW, pady=(0, 8))
-        ttk.Button(beeld, text="Plaatje kiezen…",
-                   command=lambda: self.laad_beeld(i, venster)).pack(side=tk.LEFT)
-        ttk.Button(beeld, text="Emoji…",
-                   command=lambda: self.kies_emoji(i, venster)).pack(side=tk.LEFT, padx=4)
-        ttk.Button(beeld, text="Wissen",
-                   command=lambda: self.wis_beeld(i, venster)).pack(side=tk.LEFT)
-        pictogram_knop = ttk.Button(beeld, text="Pictogram", command=pictogram_nu)
-        pictogram_knop.pack(side=tk.LEFT, padx=(4, 0))
-        pictogram_vink = ttk.Checkbutton(
-            frame, variable=pictogram_var,
-            text="Passend pictogram op de tegel zetten")
-        pictogram_vink.grid(row=6, column=0, columnspan=2, sticky=tk.W, pady=(0, 8))
-        if self.beelden_aan[i]:
-            ttk.Label(frame, text="De tegel toont het plaatje in plaats van de naam en kleur.",
-                      style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=420).grid(row=4, column=0, columnspan=2,
-                                                                 sticky=tk.W, pady=(0, 8))
-
-        # Kleur (zichtbaar als de tegel geen plaatje heeft)
-        gekozen_kleur = {"waarde": self.kleuren[i] if i < len(self.kleuren) else None}
-        kan_kleur = self.verbinding.versie >= tegelopslag.FIRMWARE_KLEUR
-        kleurrij = ttk.Frame(frame)
-        kleurrij.grid(row=5, column=0, columnspan=2, sticky=tk.EW, pady=(0, 10))
-        ttk.Label(kleurrij, text="Kleur").grid(row=0, column=0, sticky=tk.W, padx=(0, 12))
-        stalen = ttk.Frame(kleurrij)
-        stalen.grid(row=0, column=1, sticky=tk.W)
-        kleur_uitleg = ttk.Label(kleurrij, style="Klein.TLabel", foreground=self.KLEUR_ZACHT)
-        kleur_uitleg.grid(row=1, column=1, sticky=tk.W, pady=(4, 0))
-        staal_lijst = []
-
-        def toon_keuze():
-            k = gekozen_kleur["waarde"]
-            for staal, hexwaarde in staal_lijst:
-                gekozen = k is not None and int(hexwaarde[1:], 16) == k
-                staal.config(highlightbackground=self.KLEUR_TEKST if gekozen
-                             else self.KLEUR_ACHTERGROND)
-            if not kan_kleur:
-                kleur_uitleg.config(text="Werk de firmware bij (Updates) om de kleur te kiezen.")
-            elif k is None:
-                kleur_uitleg.config(text="Standaardkleur")
-            else:
-                kleur_uitleg.config(text=f"#{k:06X}")
-
-        def kies(k):
-            if kan_kleur:
-                gekozen_kleur["waarde"] = k
-                toon_keuze()
-
-        def eigen_kleur():
-            from tkinter import colorchooser
-            begin = self.tegelkleur(i) if gekozen_kleur["waarde"] is None \
-                else f"#{gekozen_kleur['waarde']:06x}"
-            _, hexwaarde = colorchooser.askcolor(color=begin, parent=venster,
-                                                 title=f"Kleur van tegel {i + 1}")
-            if hexwaarde:
-                kies(int(hexwaarde[1:], 16))
-
-        for k, hexwaarde in enumerate(KLEURKEUZE):
-            staal = tk.Frame(stalen, width=22, height=22, bg=hexwaarde, highlightthickness=2,
-                             highlightbackground=self.KLEUR_ACHTERGROND,
-                             cursor="hand2" if kan_kleur else "")
-            staal.grid(row=0, column=k, padx=(0, 4))
-            staal.bind("<Button-1>", lambda e, h=hexwaarde: kies(int(h[1:], 16)))
-            staal_lijst.append((staal, hexwaarde))
-        eigen_knop = ttk.Button(stalen, text="Eigen…", command=eigen_kleur,
-                                state=tk.NORMAL if kan_kleur else tk.DISABLED)
-        eigen_knop.grid(row=0, column=len(KLEURKEUZE), padx=(6, 4))
-        ttk.Button(stalen, text="Standaard", command=lambda: kies(None),
-                   state=tk.NORMAL if kan_kleur else tk.DISABLED).grid(
-            row=0, column=len(KLEURKEUZE) + 1)
-        toon_keuze()
-
         knoppen = ttk.Frame(frame)
-        knoppen.grid(row=7, column=0, columnspan=2, sticky=tk.EW)
-        proberen_knop = ttk.Button(knoppen, text="Proberen", command=proberen)
+        knoppen.grid(row=6, column=0, columnspan=2, sticky=tk.EW, pady=(20, 0))
+        proberen_knop = ttk.Button(knoppen, text="Test", command=proberen)
         proberen_knop.pack(side=tk.LEFT)
-        ttk.Button(knoppen, text="Annuleren", command=venster.destroy).pack(side=tk.RIGHT)
-        ttk.Button(knoppen, text="Opslaan", command=opslaan,
+        ttk.Button(knoppen, text="Cancel", command=venster.destroy).pack(side=tk.RIGHT)
+        ttk.Button(knoppen, text="Save", command=opslaan,
                    style=self._stijl("Accent.TButton", "TButton")).pack(side=tk.RIGHT, padx=(0, 8))
 
+        label_var.trace_add("write", teken_voorbeeld)
         soort_var.trace_add("write", bouw_detail)
         bouw_detail()
+        toon_keuze()
 
     def _kies_programma(self, doel_var, ouder):
         if os.name == "nt":
-            soorten = [("Programma's", "*.exe *.lnk *.bat *.cmd"), ("Alles", "*.*")]
+            soorten = [("Programs", "*.exe *.lnk *.bat *.cmd"), ("All files", "*.*")]
         else:
-            soorten = [("Alles", "*")]
+            soorten = [("All files", "*")]
         start = "/Applications" if sys.platform == "darwin" else None
-        pad = filedialog.askopenfilename(parent=ouder, title="Programma of bestand kiezen",
+        pad = filedialog.askopenfilename(parent=ouder, title="Choose an app or file",
                                          filetypes=soorten, initialdir=start)
         if pad:
             doel_var.set(os.path.normpath(pad))
 
     # -------------------------------------------------------------- beelden --
-    def _upload_pictogram(self, i, actie, venster=None):
+    def _past(self, tekst, letter, breedte):
+        """Shorten text (with …) until it fits in `breedte` pixels."""
+        if letter.measure(tekst) <= breedte:
+            return tekst
+        while tekst and letter.measure(tekst + "…") > breedte:
+            tekst = tekst[:-1]
+        return tekst + "…"
+
+    def _foto_van(self, data, maat):
+        """BGR pixels -> Tk image (for previews), or None."""
+        if not data or len(data) != maat * maat * 3 or not heeft_pillow():
+            return None
+        try:
+            from PIL import Image, ImageTk
+            b, g, r = Image.frombytes("RGB", (maat, maat), bytes(data)).split()   # BGR
+            return ImageTk.PhotoImage(Image.merge("RGB", (r, g, b)), master=self)
+        except Exception as e:
+            log.debug("preview image: %s", e)
+            return None
+
+    def _maak_pictogram(self, actie, ouder, stil=False):
+        """Icon for this action as BGR pixels, or None (with a message unless stil)."""
         if pictogrammen is None:
-            messagebox.showerror("Pictogram", GEEN_PILLOW, parent=venster or self)
-            return
-        grootte = self.geometrie[2]
+            if not stil:
+                messagebox.showerror("Icon", GEEN_PILLOW, parent=ouder or self)
+            return None
+        try:
+            beeld = pictogrammen.pictogram_voor_actie(actie, self.geometrie[2])
+        except Exception as e:
+            log.info("icon for %s: %s", actie, e)
+            beeld = None
+        if beeld is None:
+            if not stil:
+                messagebox.showinfo("Icon", "There is no icon for this action. Choose an "
+                                            "emoji or an image instead.", parent=ouder or self)
+            return None
+        return beeld_naar_bgr(beeld)
 
-        def maak():
-            beeld = pictogrammen.pictogram_voor_actie(actie, grootte)
-            if beeld is None:
-                raise BeeldFout("Bij deze actie hoort geen pictogram; kies een emoji of plaatje.")
-            return beeld_naar_bgr(beeld)
-        self._upload(i, None, "pictogram", venster, maak=maak)
-
-    def _upload(self, i, bgr, wat, venster=None, maak=None):
+    def _upload(self, i, bgr, wat):
         if not self.verbinding:
-            messagebox.showinfo("Niet verbonden", "De streamdeck hangt niet aan deze computer.",
-                                parent=venster or self)
+            messagebox.showinfo("Not connected", "The streamdeck is not connected to this "
+                                                 "computer.", parent=self)
             return
         if self.upload_bezig:
-            messagebox.showinfo("Even wachten", "Er loopt al een upload.", parent=venster or self)
+            messagebox.showinfo("Please wait", "An upload is already running.", parent=self)
             return
         verbinding = self.verbinding
         self.upload_bezig = True
-        self._status(f"Tegel {i + 1}: {wat} uploaden…")
+        self._status(f"Tile {i + 1}: uploading {wat}…")
 
         def klaar(fout=None, data=None):
             self.upload_bezig = False
             if fout is not None:
-                self._fout("Upload mislukt", fout)
+                self._fout("Upload failed", fout)
                 return
             self.beelden_aan[i] = True
             if data is not None and i < len(self.beeld_data):
                 self.beeld_data[i] = bytes(data)
             self._bewaar_lokaal(lambda o: o.zet_beeld(i, data))
             self.teken_tegels()
-            self._status(f"Tegel {i + 1}: {wat} staat op de streamdeck.")
+            self._status(f"Tile {i + 1}: {wat} is on the streamdeck.")
 
         def draai():
             try:
-                data = bgr if bgr is not None else maak()   # bijv. programma-icoon zoeken
                 verbinding.upload_beeld(
-                    i, data, vordering_cb=lambda pct: self.op_ui(
-                        lambda: self._status(f"Tegel {i + 1}: {wat} uploaden… {pct}%")))
+                    i, bgr, vordering_cb=lambda pct: self.op_ui(
+                        lambda: self._status(f"Tile {i + 1}: uploading {wat}… {pct}%")))
             except Exception as e:
                 self.op_ui(lambda e=e: klaar(e))
                 return
-            self.op_ui(lambda: klaar(None, data))
+            self.op_ui(lambda: klaar(None, bgr))
 
         threading.Thread(target=draai, daemon=True).start()
 
-    def laad_beeld(self, i, venster=None):
+    def _lees_plaatje(self, ouder):
+        """Let the user pick an image file; returns BGR pixels or None."""
         if heeft_pillow():
-            soorten = [("Afbeeldingen", "*.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("Alles", "*.*")]
+            soorten = [("Images", "*.png *.jpg *.jpeg *.gif *.webp *.bmp"), ("All files", "*.*")]
         else:
-            soorten = [("PNG-afbeeldingen", "*.png"), ("Alles", "*.*")]
-        pad = filedialog.askopenfilename(parent=venster or self,
-                                         title=f"Plaatje voor tegel {i + 1}", filetypes=soorten)
+            soorten = [("PNG images", "*.png"), ("All files", "*.*")]
+        pad = filedialog.askopenfilename(parent=ouder, title="Choose an image",
+                                         filetypes=soorten)
         if not pad:
-            return
+            return None
         sb, sh, tb, th = self.geometrie
         try:
-            bgr = maak_tegelbgr(pad, tb, th)
+            return maak_tegelbgr(pad, tb, th)
         except BeeldFout as e:
-            messagebox.showerror("Plaatje", str(e), parent=venster or self)
-            return
+            messagebox.showerror("Image", str(e), parent=ouder)
         except Exception as e:
-            messagebox.showerror("Plaatje", f"Kan niet verwerkt worden: {e}", parent=venster or self)
-            return
-        if venster is not None:
-            venster.destroy()
-        self._upload(i, bgr, "plaatje")
+            messagebox.showerror("Image", f"This image cannot be used: {e}", parent=ouder)
+        return None
 
-    def kies_emoji(self, i, ouder=None):
+    def kies_emoji(self, i, ouder, bij_keuze):
+        """Emoji picker; bij_keuze(bgr) gets the chosen emoji as a tile image."""
         if not heeft_pillow():
             messagebox.showerror("Emoji", GEEN_PILLOW, parent=ouder or self)
             return
         tb = self.geometrie[2]
-        d, frame = self._nieuw_venster(f"Emoji voor tegel {i + 1}", ouder)
-        d._plaatjes = []                     # Tk vergeet plaatjes zonder referentie
+        d, frame = self._nieuw_venster(f"Emoji for tile {i + 1}", ouder)
+        d._plaatjes = []                     # Tk forgets unreferenced images
 
         def gebruik(emoji):
             emoji = normaliseer_emoji(emoji)
@@ -2056,9 +2153,7 @@ class App(tk.Tk):
                 messagebox.showerror("Emoji", str(e), parent=d)
                 return
             d.destroy()
-            if ouder is not None and ouder.winfo_exists():
-                ouder.destroy()
-            self._upload(i, bgr, f"emoji {emoji}")
+            bij_keuze(bgr)
 
         def foto(emoji, grootte):
             beeld = maak_emoji_beeld(emoji, grootte, vulling=0.9)
@@ -2066,7 +2161,8 @@ class App(tk.Tk):
             d._plaatjes.append(ph)
             return ph
 
-        ttk.Label(frame, text="Kies een emoji:").grid(row=0, column=0, columnspan=10, sticky=tk.W)
+        ttk.Label(frame, text="Choose an emoji").grid(row=0, column=0, columnspan=10,
+                                                     sticky=tk.W, pady=(0, 6))
         try:
             for k, emoji in enumerate(SNELLE_EMOJI):
                 knop = tk.Button(frame, image=foto(emoji, 40), bg="#000000",
@@ -2081,22 +2177,23 @@ class App(tk.Tk):
 
         rij = 2 + (len(SNELLE_EMOJI) - 1) // 10
         if os.name == "nt":
-            kiezer = "Windows-toets + ."
+            kiezer = "Windows key + ."
         elif sys.platform == "darwin":
-            kiezer = "Ctrl + Cmd + Spatie"
+            kiezer = "Ctrl + Cmd + Space"
         else:
-            kiezer = "de emojikiezer van je bureaublad (KDE: Meta + .)"
-        ttk.Label(frame, text=f"Of typ/plak een andere emoji (emojikiezer: {kiezer}):",
-                  wraplength=440).grid(row=rij, column=0, columnspan=10, sticky=tk.W, pady=(10, 2))
+            kiezer = "your desktop's emoji picker (KDE: Meta + .)"
+        ttk.Label(frame, text=f"Or type or paste another emoji ({kiezer}):",
+                  style="Klein.TLabel", foreground=self.KLEUR_ZACHT, wraplength=440).grid(
+            row=rij, column=0, columnspan=10, sticky=tk.W, pady=(12, 4))
         eigen_var = tk.StringVar()
         invoer = ttk.Entry(frame, textvariable=eigen_var, width=16, font=("TkDefaultFont", 14))
         invoer.grid(row=rij + 1, column=0, columnspan=5, sticky=tk.W)
-        # Met een (leeg) plaatje erin zijn width/height in pixels i.p.v. tekstregels.
+        # With an (empty) image inside, width/height are pixels instead of text lines.
         leeg = tk.PhotoImage(width=48, height=48)
         d._plaatjes.append(leeg)
         voorbeeld = tk.Label(frame, bg="black", image=leeg, width=48, height=48)
         voorbeeld.grid(row=rij + 1, column=5, columnspan=2)
-        ttk.Button(frame, text="Gebruiken", command=lambda: gebruik(eigen_var.get())).grid(
+        ttk.Button(frame, text="Use", command=lambda: gebruik(eigen_var.get())).grid(
             row=rij + 1, column=7, columnspan=3, sticky=tk.E)
         invoer.bind("<Return>", lambda e: gebruik(eigen_var.get()))
 
@@ -2112,25 +2209,23 @@ class App(tk.Tk):
         eigen_var.trace_add("write", ververs_voorbeeld)
         invoer.focus_set()
 
-    def wis_beeld(self, i, venster=None):
+    def wis_beeld(self, i):
         if not self.verbinding:
             return
         if self.upload_bezig:
-            messagebox.showinfo("Even wachten", "Er loopt nog een upload.", parent=venster or self)
+            messagebox.showinfo("Please wait", "An upload is still running.", parent=self)
             return
         try:
             self.verbinding.verwijder_beeld(i)
         except Exception as e:
-            self._fout("Plaatje wissen", e, venster)
+            self._fout("Could not remove image", e)
             return
         self.beelden_aan[i] = False
         if i < len(self.beeld_data):
             self.beeld_data[i] = None
         self._bewaar_lokaal(lambda o: o.wis_beeld(i))
         self.teken_tegels()
-        self._status(f"Tegel {i + 1}: plaatje gewist.")
-        if venster is not None:
-            venster.destroy()
+        self._status(f"Tile {i + 1}: image removed.")
 
 
 def _zelftests():
