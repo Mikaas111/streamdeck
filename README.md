@@ -1,233 +1,231 @@
 # StreamDeck (ESP32-S3)
 
-_De app zelf is Engelstalig; deze uitleg is in het Nederlands._
+A homemade stream deck with 8 tiles (4×2): an ESP32-S3 with a 3.5" touchscreen that shows up on the computer as a USB keyboard and as a serial channel. Works on Windows, macOS and Linux, including behind a KVM switch.
 
-Een zelfgebouwde streamdeck met 8 tegels (4×2): een ESP32-S3 met een 3,5"-touchscreen dat zich op de computer aanmeldt als USB-toetsenbord en als serieel kanaal. Werkt op Windows, macOS en Linux, ook achter een KVM-switch.
+## What can a tile do?
 
-## Wat kan een tegel?
-
-| Soort | Voorbeeld (actietekst) | Werkt zonder app? |
+| Type | Example (action text) | Works without the app? |
 |---|---|---|
-| Toetscombinatie | `ctrl+c`, `alt+tab`, `ctrl+shift+esc`, `f5` | ja |
-| Toets per OS | `mod+v` = Ctrl+V op Windows/Linux, Cmd+V op een Mac | ja (zonder app: altijd Ctrl) |
-| Volume / muziek | `volup`, `voldown`, `mute`, `playpause`, `next`, `prev`, `stop`, `ff`, `rew` | ja |
-| Microfoon dempen | `mic` | nee |
-| Programma / map / website | `open:firefox`, `open:Spotify`, `open:https://youtube.com` | nee |
+| Key combination | `ctrl+c`, `alt+tab`, `ctrl+shift+esc`, `f5` | yes |
+| Key per OS | `mod+v` = Ctrl+V on Windows/Linux, Cmd+V on a Mac | yes (without the app: always Ctrl) |
+| Volume / music | `volup`, `voldown`, `mute`, `playpause`, `next`, `prev`, `stop`, `ff`, `rew` | yes |
+| Mute microphone | `mic` | no |
+| Program / folder / website | `open:firefox`, `open:Spotify`, `open:https://youtube.com` | no |
 
-- Toetsen en volume/muziek stuurt de streamdeck zelf als toetsenbord. Elke computer begrijpt dat meteen, zonder extra software.
-- `mic` en `open:` voert de app uit op de computer waar de streamdeck op dat moment aan hangt. Draait de app daar niet, dan krijgt de tegel bij het indrukken een rode rand.
-- Houd je een volumetegel ingedrukt, dan blijft het volume veranderen.
-- In de app kies je dit allemaal uit een lijstje. De actietekst hierboven hoef je alleen te kennen als je hem zelf wilt typen.
+- The stream deck sends keys and volume/music itself, as a keyboard. Every computer understands that right away, without extra software.
+- `mic` and `open:` are carried out by the app on the computer the stream deck is connected to at that moment. If the app isn't running there, the tile gets a red border when you press it.
+- If you hold down a volume tile, the volume keeps changing.
+- In the app you pick all of this from a list. You only need to know the action text above if you want to type it yourself.
 
-`ff` en `rew` (vooruit- en terugspoelen) zijn officiële mediatoetsen, maar niet elke muziekspeler reageert erop.
+`ff` and `rew` (fast-forward and rewind) are official media keys, but not every music player responds to them.
 
-## Plaatjes, emoji en pictogrammen
+## Images, emoji and icons
 
-- **Pictogram:** kies je een actie zoals microfoon, volume, afspelen of een programma, dan zet de app er bij het opslaan vanzelf een passend pictogram op. Bij een programma is dat zijn eigen icoon (Firefox, Spotify, ...), bij een website een wereldbol en bij een map een mapje. Uitzetten kan met het vinkje "Add a matching icon when saving" in het tegelvenster, en de knop **Icon** zet hem later alsnog.
-- **Eigen plaatje of emoji:** via **Choose image…** of **Emoji…**; vervangt het pictogram. Het tegelvenster toont links een voorbeeld van de tegel, en pas bij **Save** gaat alles naar de streamdeck. **Remove** haalt het plaatje weg. Transparante delen worden zwart. Een foto wordt vierkant bijgesneden; een logo met transparante achtergrond past er in zijn geheel op.
-- **Kleur:** een tegel zonder plaatje toont zijn naam op een gekleurd vlak. Kies in het tegelvenster een kleur uit de rij, een eigen kleur via **Custom…**, of **Default**. Op een lichte kleur wordt de tekst vanzelf donker. De kleur staat op de streamdeck en gaat mee in de lokale kopie (firmware 12 of nieuwer).
-- **Rode streep = gedempt:** een tegel voor "Mute microphone" of "Mute speakers" krijgt een rode streep zolang de microfoon of het geluid van die computer uit staat. Dat werkt ook als je dempt met het toetsenbord, via de taakbalk of in een ander programma: de app kijkt elke seconde. De streep werkt alleen als de app op die computer draait. Op Windows heb je daarvoor `pycaw` nodig; de gebouwde app heeft dat al aan boord.
+- **Icon:** if you choose an action such as microphone, volume, play or a program, the app automatically adds a matching icon when you save. For a program that's its own icon (Firefox, Spotify, ...), for a website a globe and for a folder a folder. You can turn this off with the "Add a matching icon when saving" checkbox in the tile window, and the **Icon** button adds it later anyway.
+- **Your own image or emoji:** via **Choose image…** or **Emoji…**; this replaces the icon. The tile window shows a preview of the tile on the left, and nothing is sent to the stream deck until you click **Save**. **Remove** removes the image. Transparent areas become black. A photo is cropped to a square; a logo with a transparent background fits on in its entirety.
+- **Color:** a tile without an image shows its name on a colored background. In the tile window, choose a color from the row, your own color via **Custom…**, or **Default**. On a light color the text automatically turns dark. The color is stored on the stream deck and included in the local copy (firmware 12 or newer).
+- **Red stripe = muted:** a "Mute microphone" or "Mute speakers" tile gets a red stripe as long as that computer's microphone or sound is off. This also works if you mute with the keyboard, via the taskbar or in another program: the app checks every second. The stripe only works if the app is running on that computer. On Windows this needs `pycaw`; the built app already includes it.
 
-## Strook onder de tegels
+## Strip below the tiles
 
-Zet je **Strook** aan in de app, dan schuiven de tegels naar boven en komt eronder:
+If you turn on **Strip** in the app, the tiles move up and this appears below them:
 
 ```
-[🎤] [🔊] 60%   Titel van het nummer             [albumhoes]
-                Artiest
+[🎤] [🔊] 60%   Song title                       [album art]
+                Artist
 ```
 
-Zet je hem weer uit, of hangt de streamdeck aan een computer zonder app, dan gaan de tegels terug naar het midden.
+If you turn it off again, or the stream deck is connected to a computer without the app, the tiles move back to the middle.
 
-**Pictogrammen:** rood bij activiteit, grijs als er niets is.
-- **Windows en Linux:** rood zolang er echt geluid is, dus als je praat of als er muziek klinkt.
-  - De speaker meet alleen zolang dat apparaat iets afspeelt.
-  - De microfoon meet alleen zolang een ander programma hem gebruikt, zoals tijdens bellen of opnemen. De app luistert dus nooit uit zichzelf mee.
-- **macOS:** rood zolang het apparaat in gebruik is, net als het oranje puntje van macOS. Live geluid meten kan daar niet zonder extra software.
+**Icons:** red when there's activity, gray when there's nothing.
+- **Windows and Linux:** red as long as there's actual sound, so when you're talking or music is playing.
+  - The speaker is only measured while that device is playing something.
+  - The microphone is only measured while another program is using it, such as during a call or recording. So the app never listens in on its own.
+- **macOS:** red as long as the device is in use, just like macOS's orange dot. Measuring live sound isn't possible there without extra software.
 
-**Volume:** naast de speaker staat de stand van je volumeschuif in procent. Een streep door de speaker betekent dat het geluid uit staat.
+**Volume:** next to the speaker is your volume slider's level as a percentage. A line through the speaker means the sound is off.
 
-**Wat er nu speelt:** titel (24 px) en artiest (16 px) staan naast de pictogrammen, met de albumhoes van 72×72 rechts. Accenten en bijvoorbeeld Japanse tekens worden goed getoond. Bij pauze of stilte verdwijnt dit.
-- **Rollen zoals in Spotify:** past een titel of artiest niet, dan staat hij 2 s stil en rolt hij daarna naar links tot het begin er weer staat, met een korte tussenruimte. Titel en artiest rollen los van elkaar.
-- Dat rollen doet de streamdeck helemaal zelf, zonder app of USB-verkeer. Elke regel wordt één keer getekend; daarna schuift alleen het zichtbare stuk.
-- Linux: elke speler met MPRIS, zoals Spotify, Firefox en VLC.
-- Windows: de mediabediening van Windows.
-- macOS: alleen Spotify. Bij de eerste keer vraagt macOS toestemming om Spotify te bedienen.
-- De hoes wordt één keer per nummer opgehaald en komt alleen in het werkgeheugen van de streamdeck.
+**Now playing:** the title (24 px) and artist (16 px) appear next to the icons, with the 72×72 album art on the right. Accents and, for example, Japanese characters are displayed correctly. This disappears when paused or silent.
+- **Scrolling like in Spotify:** if a title or artist doesn't fit, it stays still for 2 s and then scrolls left until the start is back, with a short gap. Title and artist scroll independently.
+- The stream deck does this scrolling entirely by itself, without the app or USB traffic. Each line is drawn once; after that only the visible part moves.
+- Linux: any player with MPRIS, such as Spotify, Firefox and VLC.
+- Windows: Windows media controls.
+- macOS: Spotify only. The first time, macOS asks for permission to control Spotify.
+- The album art is fetched once per song and is only kept in the stream deck's working memory.
 
-**Settings…** (naast de schakelaar "Strip below the tiles"): kies welke microfoon en welke speakers de strook volgt, of "None" (minstens één). "Default" volgt je systeeminstelling. Hier zet je ook "wat er nu speelt" aan of uit.
+**Settings…** (next to the "Strip below the tiles" switch): choose which microphone and which speakers the strip follows, or "None" (at least one). "Default" follows your system setting. This is also where you turn "now playing" on or off.
 
-**Verbruik:** zonder streamdeck 0%. Speelt er niets, dan ook bijna niets (gemeten 0,03%). Tijdens het afspelen kost het meten op Linux ongeveer 0,8% van één kern. Er gaat alleen iets naar de streamdeck als een pictogram van kleur wisselt, het volume verandert of er een ander nummer begint. Op macOS gaat het via CoreAudio binnen de app zelf, zonder hulpprogramma's. De hulpprocessen (`pactl`, `parec`, `dbus-monitor`) stoppen altijd mee met de app, ook als die crasht.
+**Resource use:** without a stream deck, 0%. When nothing is playing, almost nothing as well (measured at 0.03%). During playback, measuring on Linux costs about 0.8% of one core. Something is only sent to the stream deck when an icon changes color, the volume changes or a new song starts. On macOS it goes through CoreAudio inside the app itself, without helper programs. The helper processes (`pactl`, `parec`, `dbus-monitor`) always stop together with the app, even if it crashes.
 
-**Getest:** alles op Linux. Windows (pycaw, winrt) en macOS (CoreAudio, Spotify) zijn gebouwd maar nog niet op een echte machine geprobeerd. Lukt iets niet, kijk dan in het logboek; zie "Problemen".
+**Tested:** everything on Linux. Windows (pycaw, winrt) and macOS (CoreAudio, Spotify) are built but not yet tried on a real machine. If something doesn't work, check the log; see "Troubleshooting".
 
-## Spotify-modus (muziekbediening)
+## Spotify mode (music controls)
 
-Het "nu speelt"-vak in de strook heeft altijd een rand: het is een knop. Tik erop en de streamdeck wordt een muziekbediening, zoals CarPlay of de Spotify Car Thing:
+The "now playing" box in the strip always has a border: it's a button. Tap it and the stream deck becomes a music controller, like CarPlay or the Spotify Car Thing:
 
 ```
  (<)
- +--------+   Titel (groot)
- |  hoes  |   Artiest
+ +--------+   Title (large)
+ | album  |   Artist
  +--------+
  1:23  ========o-----------------------------  3:45
- [geluid uit] [-]   [vorige] [ ▶ / ❚❚ ] [volgende]   [+]  45%
+ [sound off] [-]   [previous] [ ▶ / ❚❚ ] [next]   [+]  45%
 ```
 
-- **Achtergrond:** een kleurverloop op basis van de albumhoes.
-- **Gepauzeerd:** het nummer blijft staan, met de juiste positie. In de normale strook verdwijnt het bij pauze.
-- **Knoppen:** play/pauze, vorige, volgende, geluid aan/uit, volume zachter/harder (ingedrukt houden herhaalt). Die gaan als gewone mediatoetsen direct naar de computer, en werken dus overal hetzelfde.
-- **Tijdlijn:** de positie loopt vanzelf door. Veeg of tik erop om naar die plek in het nummer te springen.
+- **Background:** a color gradient based on the album art.
+- **Paused:** the song stays on screen, at the correct position. In the normal strip it disappears when paused.
+- **Buttons:** play/pause, previous, next, sound on/off, volume down/up (holding repeats). These go straight to the computer as regular media keys, so they work the same everywhere.
+- **Timeline:** the position advances on its own. Swipe or tap it to jump to that point in the song.
   - Linux: via MPRIS.
-  - Windows: via de mediabediening.
+  - Windows: via the media controls.
   - macOS: via Spotify.
-- **Terug** (linksboven): terug naar de tegels.
+- **Back** (top left): back to the tiles.
 
-**Zuinig:** de Spotify-modus doet alleen iets zolang hij open is.
-- Daarbuiten tekent de streamdeck niets extra, loopt er geen tijdlijn, en leest de app geen positie en maakt geen grote hoes.
-- Gemeten in de normale modus: 0% CPU.
-- Ook in de Spotify-modus is het weinig. De positie loopt op de streamdeck zelf door, en de app stuurt alleen iets bij een ander nummer, play/pauze of verspringen. Op Windows en macOS kijkt de app één keer per seconde, alleen zolang de modus open is.
+**Efficient:** Spotify mode only does anything while it's open.
+- Outside it, the stream deck draws nothing extra, no timeline runs, and the app reads no position and creates no large album art.
+- Measured in normal mode: 0% CPU.
+- Even in Spotify mode it's very little. The position advances on the stream deck itself, and the app only sends something on a new song, play/pause or a jump. On Windows and macOS the app checks once per second, only while the mode is open.
 
-## Per computer eigen tegels
+## Separate tiles per computer
 
-Elke computer met de app krijgt zijn eigen set van 8 tegels: labels, acties en plaatjes.
+Every computer with the app gets its own set of 8 tiles: labels, actions and images.
 
-### Elk deck werkt meteen
+### Every deck works right away
 
-Elke computer bewaart zijn eigen tegels ook lokaal, in de map `tegels` naast het logboek. Die lokale kopie telt. Sluit je een streamdeck aan, ook een andere of een nieuwe, dan vergelijkt de app het deck met de kopie en zet hij alleen wat anders is erop. Als alles al klopt, kost dat maar een fractie van een seconde. Bij een nieuw deck duurt het een paar seconden.
+Every computer also keeps its own tiles locally, in the `tegels` folder next to the log. That local copy is what counts. When you connect a stream deck, even a different or new one, the app compares the deck with the copy and only writes what's different. If everything already matches, that takes only a fraction of a second. With a new deck it takes a few seconds.
 
-- **Eerste keer:** heeft een computer nog geen lokale kopie, dan neemt de app de tegels over van het eerste deck waar ze al op staan. Hij leest dan ook de plaatjes terug; daarvoor is firmware 9 nodig.
-- **Leeg deck:** een leeg deck wordt nooit overgenomen. Anders zou de app daarna een ander deck leegmaken.
-- **Wijzigen:** wat je in de app aan je eigen tegels verandert, komt op het deck en in de lokale kopie.
-- **Andere computer bewerken:** pas je via "Tiles of" de tegels van een andere computer aan, dan verandert alleen het deck. Heeft die computer zelf de app, dan zet die bij het verbinden zijn eigen kopie terug. Pas ze dus liever op die computer zelf aan.
-- **Standaard:** die set staat alleen op het deck zelf en hoort bij geen enkele computer.
+- **First time:** if a computer doesn't have a local copy yet, the app takes over the tiles from the first deck they're already on. It then also reads back the images; this requires firmware 9.
+- **Empty deck:** an empty deck is never taken over. Otherwise the app would then wipe another deck.
+- **Changes:** whatever you change in the app about your own tiles goes to the deck and to the local copy.
+- **Editing another computer:** if you edit another computer's tiles via "Tiles of", only the deck changes. If that computer has the app itself, it restores its own copy when it connects. So it's better to edit them on that computer itself.
+- **Default:** that set exists only on the deck itself and doesn't belong to any computer.
 
-### Profielen op het deck
+### Profiles on the deck
 
-- **Standaard**: de set voor computers zonder app. De streamdeck toont hem ook direct na het omschakelen van de KVM, tot de app op de nieuwe computer zich meldt (meestal 1 à 2 seconden).
-- **Nieuwe computer**: de eerste keer dat de app zich meldt, krijgt die computer een kopie van Standaard. Daarna pas je hem los van de rest aan.
-- **Plek**: er is ruimte voor 5 computers plus Standaard. Een zesde computer gebruikt Standaard; de app meldt dat. Ook met alle plaatjes gevuld (48 stuks van 112×112, ongeveer 1,8 MB) past alles in de 3,4 MB opslag.
-- **Andere sets bewerken**: kies bij "Tiles of" in de app Default (Standaard) of een andere computer. De streamdeck toont die tegels zolang het venster open is.
-- **Oude computer opruimen**: kies hem bij "Tiles of" en klik **Remove**.
-- **Herkenning**: de streamdeck herkent een computer aan een vaste ID die de app bij de eerste start maakt (opgeslagen in `instellingen.json`). Een andere computernaam of een verhuisde app-map maakt dus niet uit.
+- **Default**: the set for computers without the app. The stream deck also shows it right after switching the KVM, until the app on the new computer checks in (usually 1 to 2 seconds).
+- **New computer**: the first time the app checks in, that computer gets a copy of Default. After that you edit it separately from the rest.
+- **Space**: there's room for 5 computers plus Default. A sixth computer uses Default; the app tells you so. Even with all images filled in (48 of 112×112, about 1.8 MB), everything fits in the 3.4 MB of storage.
+- **Editing other sets**: under "Tiles of" in the app, choose Default or another computer. The stream deck shows those tiles while the window is open.
+- **Removing an old computer**: choose it under "Tiles of" and click **Remove**.
+- **Recognition**: the stream deck recognizes a computer by a fixed ID that the app creates on first launch (stored in `instellingen.json`). So a different computer name or a moved app folder doesn't matter.
 
-## De app installeren
+## Installing the app
 
-Installeer de app op elke computer waar de streamdeck aan hangt (ook achter de KVM). Daarna start hij vanzelf bij het inloggen en verbindt hij met de streamdeck zodra die er is.
+Install the app on every computer the stream deck is connected to (including behind the KVM). After that it starts automatically when you log in and connects to the stream deck as soon as it's there.
 
 ### Windows 10/11
 
-1. Download **StreamDeck-Setup.exe** van de [nieuwste release](https://github.com/Mikaas111/streamdeck/releases/latest).
-2. Start het bestand.
-   - Het programma is niet ondertekend, dus Windows waarschuwt misschien met "Windows heeft uw pc beschermd".
-   - Kies dan **Meer info** → **Toch uitvoeren**.
+1. Download **StreamDeck-Setup.exe** from the [latest release](https://github.com/Mikaas111/streamdeck/releases/latest).
+2. Run the file.
+   - The program isn't signed, so Windows may warn you with "Windows protected your PC".
+   - If so, choose **More info** → **Run anyway**.
 
-Beheerdersrechten zijn niet nodig. De app komt in het Startmenu. Verwijderen gaat via **Instellingen → Apps**.
+Administrator rights aren't needed. The app appears in the Start menu. Uninstall via **Settings → Apps**.
 
-### macOS en Linux
+### macOS and Linux
 
-Plak dit in de Terminal:
+Paste this into the Terminal:
 ```
 curl -fsSL https://raw.githubusercontent.com/Mikaas111/streamdeck/main/installeer.sh | sh
 ```
-Het script haalt de nieuwste versie op en zet hem op de vaste plek:
+The script downloads the latest version and puts it in its usual place:
 
-| | Waar |
+| | Where |
 |---|---|
-| macOS (Apple-chip en Intel) | `~/Applications/StreamDeck.app` (Launchpad, Spotlight) |
-| Linux (x86_64) | `~/.local/share/streamdeck-app/` (app-menu) |
+| macOS (Apple silicon and Intel) | `~/Applications/StreamDeck.app` (Launchpad, Spotlight) |
+| Linux (x86_64) | `~/.local/share/streamdeck-app/` (app menu) |
 
-Het zet ook starten bij inloggen aan.
+It also turns on launch at login.
 
-- **Linux:** de streamdeck is een seriële poort. Meldt het script dat je in de groep `dialout` moet, voer dan één keer `sudo usermod -aG dialout $USER` uit en log opnieuw in.
-- **macOS:** bij de eerste keer insteken vraagt macOS misschien om het toetsenbord te identificeren. Sluit dat venster gewoon.
+- **Linux:** the stream deck is a serial port. If the script says you need to be in the `dialout` group, run `sudo usermod -aG dialout $USER` once and log in again.
+- **macOS:** the first time you plug it in, macOS may ask you to identify the keyboard. Just close that window.
 
-### Gebruik
+### Usage
 
-Sluit je het venster, dan draait de app op de achtergrond door. Je haalt het venster terug door de app opnieuw te starten, via het menu, het Startmenu of het Dock. Helemaal stoppen doe je met **Quit**.
+If you close the window, the app keeps running in the background. You bring the window back by launching the app again, via the menu, the Start menu or the Dock. To stop it completely, use **Quit**.
 
-Bijwerken gaat daarna met de knop **Updates** in de app (zie hieronder).
+After that, updating is done with the **Updates** button in the app (see below).
 
-### Zelf bouwen (voor ontwikkelaars)
+### Building it yourself (for developers)
 
-In de map `app/`:
+In the `app/` folder:
 ```
 python3 bouw_app.py
 ```
-Op Windows is dat `py bouw_app.py`. Het script maakt een eigen bouwomgeving met PyInstaller en de pakketten uit `requirements.txt`, bouwt de app voor dit besturingssysteem en installeert hem op de plekken hierboven.
+On Windows that's `py bouw_app.py`. The script creates its own build environment with PyInstaller and the packages from `requirements.txt`, builds the app for this operating system and installs it in the locations above.
 
-Je kunt hem ook rechtstreeks met Python draaien: `python3 streamdeck_app.py`, na `pip install -r requirements.txt`. Op Linux heb je daarnaast `python3-tk` en `fonts-noto-color-emoji` nodig.
+You can also run it directly with Python: `python3 streamdeck_app.py`, after `pip install -r requirements.txt`. On Linux you also need `python3-tk` and `fonts-noto-color-emoji`.
 
-Nog een paar dingen per besturingssysteem:
+A few more things per operating system:
 
-- **Microfoon dempen:**
+- **Muting the microphone:**
   - Windows: via `pycaw`.
-  - macOS: het invoervolume gaat naar 0, en bij nogmaals drukken terug.
-  - Linux: via PipeWire (`wpctl`), PulseAudio (`pactl`) of ALSA.
-- **`open:`-tegels:**
-  - macOS: vul de naam van de app in, bijvoorbeeld `open:Spotify`.
-  - Linux: `open:spotify` vindt ook Flatpak- en Snap-apps.
+  - macOS: the input volume goes to 0, and back when pressed again.
+  - Linux: via PipeWire (`wpctl`), PulseAudio (`pactl`) or ALSA.
+- **`open:` tiles:**
+  - macOS: enter the app's name, for example `open:Spotify`.
+  - Linux: `open:spotify` also finds Flatpak and Snap apps.
 
 ## Updates
 
-Klik in de app op **Updates**. De app kijkt in de nieuwste release op GitHub en werkt bij wat je aanvinkt:
+Click **Updates** in the app. The app checks the latest release on GitHub and updates whatever you tick:
 
-- **App:** de nieuwe versie wordt naast de huidige uitgepakt. Daarna sluit de app af, wisselt hij de mappen om en start hij de nieuwe versie. Dat werkt alleen voor de geïnstalleerde app. Draai je hem vanuit de broncode, gebruik dan `git pull`.
-- **Firmware:** de streamdeck die nu verbonden is, gaat naar zijn flashmodus. De app zet de nieuwe firmware erop en de streamdeck start opnieuw op. Dat duurt ongeveer 25 seconden; haal hem in die tijd niet los. Tegels, plaatjes en kalibratie blijven staan. Met "flash again" kun je ook dezelfde versie er nog een keer op zetten, bijvoorbeeld bij een tweede deck.
+- **App:** the new version is unpacked next to the current one. The app then quits, swaps the folders and starts the new version. This only works for the installed app. If you run it from source, use `git pull`.
+- **Firmware:** the currently connected stream deck goes into flash mode. The app writes the new firmware to it and the stream deck restarts. This takes about 25 seconds; don't unplug it during that time. Tiles, images and calibration are kept. With "flash again" you can also write the same version again, for example to a second deck.
 
-**Nieuwe versie uitbrengen:**
+**Releasing a new version:**
 
-1. Verhoog `APP_VERSIE` in `app/versie.py`. Veranderde de firmware, verhoog dan ook `FIRMWARE_VERSIE` en het nummer achter `OK STREAMDECK` in `src/main.cpp`.
-2. Commit en push.
-3. Maak een tag en push die:
+1. Increase `APP_VERSIE` in `app/versie.py`. If the firmware changed, also increase `FIRMWARE_VERSIE` and the number after `OK STREAMDECK` in `src/main.cpp`.
+2. Commit and push.
+3. Create a tag and push it:
    ```
    git tag v<APP_VERSIE>
    git push --tags
    ```
 
-GitHub Actions bouwt dan de app voor Linux, Windows en macOS (Apple-chip en Intel) plus de firmware, en zet alles in een release. Zie `.github/workflows/release.yml`.
+GitHub Actions then builds the app for Linux, Windows and macOS (Apple silicon and Intel) plus the firmware, and puts everything in a release. See `.github/workflows/release.yml`.
 
-## Verbruik
+## Resource use
 
-De app wacht vrijwel altijd en wordt alleen wakker als er iets gebeurt. Gemeten op Linux:
+The app is almost always waiting and only wakes up when something happens. Measured on Linux:
 
-| Situatie | CPU |
+| Situation | CPU |
 |---|---|
-| Streamdeck aangesloten, niets aan de hand | ~0,05% van één kern |
-| Met een microfoon- of geluidtegel (rode streep) | ~0,1% |
-| Streamdeck niet aangesloten of KVM op een andere computer | ~0% |
+| Stream deck connected, nothing happening | ~0.05% of one core |
+| With a microphone or sound tile (red stripe) | ~0.1% |
+| Stream deck not connected or KVM on another computer | ~0% |
 
-Geheugen is ongeveer 40 MB.
+Memory is about 40 MB.
 
-- **Zonder streamdeck:** de app kijkt twee keer per seconde naar de lijst met seriële poorten. Dat kost bijna niets. Pas als daar iets nieuws in verschijnt, zoekt hij uitgebreid.
-- **Rode streep:** die volgt meldingen van het systeem (Linux: PipeWire/PulseAudio, macOS: één klein hulpproces) in plaats van steeds te kijken. Op Windows kijkt de app elke seconde; dat kost daar bijna niets.
+- **Without a stream deck:** the app checks the list of serial ports twice per second. That costs almost nothing. Only when something new appears there does it search more thoroughly.
+- **Red stripe:** this follows system notifications (Linux: PipeWire/PulseAudio, macOS: one small helper process) instead of checking constantly. On Windows the app checks every second; that costs almost nothing there.
 
-## KVM-switch
+## KVM switch
 
-- Tot de app op die computer alles heeft geladen, draait er een laadanimatie: het eigen profiel, de strook, de rode strepen en wat er speelt. Dat duurt meestal 1 à 2 seconden. Daarna verschijnen de tegels in één keer, je ziet het scherm dus nooit half opbouwen. Hetzelfde gebeurt als je terugkeert uit de Spotify-modus. Zonder app, of met een oude app, komen na 3 seconden vanzelf de tegels van Standaard. Tik je tijdens het laden op het scherm, dan komen ze meteen.
-- Steek de streamdeck in een KVM-poort die USB **gewoon doorgeeft**. Die heet vaak "USB 2.0" of "hub". Een poort voor "geëmuleerd" toetsenbord of muis geeft alleen een simpel toetsenbord door; dan werken de app-acties en soms ook de mediatoetsen niet.
-- Na het omschakelen meldt de streamdeck zich op de nieuwe computer aan en toont hij eerst Standaard. Zodra de app daar verbonden is, meestal binnen 1 à 2 seconden, wisselt hij naar de tegels van die computer en werken ook `mic` en `open:`.
-- `mod` wordt Cmd zodra de app op een Mac zich heeft gemeld. Zonder app, of op Windows/Linux, is `mod` Ctrl.
+- Until the app on that computer has loaded everything, a loading animation plays: its own profile, the strip, the red stripes and what's playing. That usually takes 1 to 2 seconds. Then the tiles appear all at once, so you never see the screen half built. The same happens when you return from Spotify mode. Without the app, or with an old app, the Default tiles appear automatically after 3 seconds. If you tap the screen while it's loading, they appear immediately.
+- Plug the stream deck into a KVM port that **passes USB through as-is**. This is often called "USB 2.0" or "hub". A port for an "emulated" keyboard or mouse only passes through a simple keyboard; then the app actions, and sometimes the media keys too, don't work.
+- After switching, the stream deck connects to the new computer and first shows Default. As soon as the app there has connected, usually within 1 to 2 seconds, it switches to that computer's tiles and `mic` and `open:` work too.
+- `mod` becomes Cmd as soon as the app on a Mac has checked in. Without the app, or on Windows/Linux, `mod` is Ctrl.
 
-## Problemen
+## Troubleshooting
 
-- **Rode rand bij indrukken:** de actie kon nergens heen. Bij `mic` of `open:` draait de app niet op deze computer. Bij andere acties hangt de streamdeck aan geen enkele computer.
-- **Een programmategel doet niets:** kijk in het logboek. Dat staat op Linux in `~/.config/streamdeck/streamdeck.log`, op macOS in `~/Library/Application Support/StreamDeck/` en op Windows in `%APPDATA%\StreamDeck\`.
-- **"Poort in gebruik":** een ander programma heeft de seriële poort open, bijvoorbeeld de seriële monitor van PlatformIO/CLion, of een tweede (oude) app.
+- **Red border when pressed:** the action had nowhere to go. For `mic` or `open:`, the app isn't running on this computer. For other actions, the stream deck isn't connected to any computer.
+- **A program tile does nothing:** check the log. On Linux it's in `~/.config/streamdeck/streamdeck.log`, on macOS in `~/Library/Application Support/StreamDeck/` and on Windows in `%APPDATA%\StreamDeck\`.
+- **"Port in use":** another program has the serial port open, for example the PlatformIO/CLion serial monitor, or a second (old) app.
 
 ## Firmware
 
-Het raster stel je in met `TILE_KOLOMMEN` en `TILE_RIJEN` in `src/config.h` (nu 4×2). De tegels zijn altijd vierkant en zo groot als op het scherm past. De app neemt het raster vanzelf over. Na een wijziging schaalt de streamdeck bij de eerste start alle bestaande vierkante plaatjes om naar de nieuwe maat; opnieuw uploaden hoeft niet.
+You set the grid with `TILE_KOLOMMEN` and `TILE_RIJEN` in `src/config.h` (currently 4×2). The tiles are always square and as large as fits on the screen. The app picks up the grid automatically. After a change, the stream deck rescales all existing square images to the new size on first start; there's no need to upload them again.
 
-Huidige firmwareversie: 13.
+Current firmware version: 13.
 
-- **Sinds 9:** de firmware kan plaatjes teruglezen (`IMGR`) en geeft controlesommen van alle plaatjes (`IMGH`). Zo ziet de app snel of een deck klopt met zijn lokale kopie. Met firmware 8 werkt de app ook, maar overnemen van zo'n deck kan dan niet.
-- **Sinds 10:** de app meldt wanneer hij aan het laden is en wanneer alles erop staat (`LICHT:0` / `LICHT:1`).
-- **Sinds 11:** tijdens het laden draait een laadanimatie. De tegels worden in het geheugen opgebouwd en verschijnen in één keer.
-- **Sinds 12:** per tegel een eigen kleur (`TKLEUR:<i>:<rrggbb|->`, `TKLEUREN`). De standaardkleuren zijn rustiger en gelijk aan die in de app.
-- **Sinds 13:** teksten op het scherm in het Engels ("Music", kalibratie).
+- **Since 9:** the firmware can read back images (`IMGR`) and reports checksums of all images (`IMGH`). This lets the app quickly see whether a deck matches its local copy. The app also works with firmware 8, but taking over such a deck isn't possible then.
+- **Since 10:** the app reports when it's loading and when everything is on the deck (`LICHT:0` / `LICHT:1`).
+- **Since 11:** a loading animation plays while loading. The tiles are built in memory and appear all at once.
+- **Since 12:** a custom color per tile (`TKLEUR:<i>:<rrggbb|->`, `TKLEUREN`). The default colors are calmer and match those in the app.
+- **Since 13:** on-screen text in English ("Music", calibration).
 
-PlatformIO, board `esp32-s3-devkitc-1`. Flash via de UART-poort (de CH343-poort op het devboard):
+PlatformIO, board `esp32-s3-devkitc-1`. Flash via the UART port (the CH343 port on the dev board):
 ```
 pio run -t upload --upload-port /dev/ttyACM1
 ```
