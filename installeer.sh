@@ -59,7 +59,7 @@ if [ -x "$exe" ]; then
   sleep 1
 fi
 
-echo "Installing to $doel…"
+echo "Installing to ${doel}…"
 mkdir -p "$(dirname "$doel")"
 rm -rf "$doel.oud"
 [ -e "$doel" ] && mv "$doel" "$doel.oud"
